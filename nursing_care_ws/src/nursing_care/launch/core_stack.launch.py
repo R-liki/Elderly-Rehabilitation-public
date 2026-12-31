@@ -35,6 +35,11 @@ def generate_launch_description():
     ack_timeout_s = LaunchConfiguration("ack_timeout_s")
     db_path = LaunchConfiguration("db_path")
     with_vision = LaunchConfiguration("with_vision")
+    nav_timeout_s = LaunchConfiguration("nav_timeout_s")
+    nav_max_retries = LaunchConfiguration("nav_max_retries")
+    skip_failed_waypoints = LaunchConfiguration("skip_failed_waypoints")
+    med_cooldown_s = LaunchConfiguration("med_cooldown_s")
+    medbox_roi = LaunchConfiguration("medbox_roi")
 
     args = [
         DeclareLaunchArgument(
@@ -50,6 +55,15 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "db_path", default_value=os.path.expanduser("~/.ros/nursing_care/nursing.db")),
         DeclareLaunchArgument("with_vision", default_value="false"),
+        DeclareLaunchArgument("nav_timeout_s", default_value="60.0"),
+        DeclareLaunchArgument("nav_max_retries", default_value="3"),
+        DeclareLaunchArgument(
+            "skip_failed_waypoints", default_value="false",
+            description="patrol only: skip a waypoint that exhausts retries and continue"),
+        DeclareLaunchArgument("med_cooldown_s", default_value="300.0"),
+        DeclareLaunchArgument(
+            "medbox_roi", default_value="",
+            description="normalised 'x0,y0,x1,y1' strip of 4 medicine-box slots; empty = off"),
     ]
 
     nodes = [
@@ -84,6 +98,10 @@ def generate_launch_description():
                 {"waypoints_file": waypoints_file, "db_path": db_path,
                  "nav_mode": nav_mode,
                  "sim_step_s": ParameterValue(sim_step_s, value_type=float),
+                 "nav_timeout_s": ParameterValue(nav_timeout_s, value_type=float),
+                 "nav_max_retries": ParameterValue(nav_max_retries, value_type=int),
+                 "skip_failed_waypoints": ParameterValue(
+                     skip_failed_waypoints, value_type=bool),
                  "use_sim_time": ParameterValue(use_sim_time, value_type=bool)},
             ],
         ),
@@ -95,6 +113,7 @@ def generate_launch_description():
             parameters=[
                 {"elders_file": elders_file, "db_path": db_path,
                  "ack_timeout_s": ParameterValue(ack_timeout_s, value_type=float),
+                 "med_cooldown_s": ParameterValue(med_cooldown_s, value_type=float),
                  "use_sim_time": ParameterValue(use_sim_time, value_type=bool)},
             ],
         ),
@@ -117,6 +136,7 @@ def generate_launch_description():
             condition=IfCondition(with_vision),
             parameters=[
                 {"image_topic": "/camera/image_raw",
+                 "medbox_roi": medbox_roi,
                  "use_sim_time": ParameterValue(use_sim_time, value_type=bool)},
             ],
         ),

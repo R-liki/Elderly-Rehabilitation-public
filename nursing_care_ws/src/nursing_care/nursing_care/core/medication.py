@@ -4,6 +4,16 @@ State machine:
     scheduled --(robot arrived at bedside)--> reminding
     reminding --(caregiver/elder confirms)--> confirmed
     reminding --(timeout)--> escalated --(late confirm)--> confirmed
+
+Safety rules (borrowed from clinical medication-reminder designs):
+  * single active reminder: while one reminder is still awaiting delivery or
+    confirmation, starting another one is rejected (never silently archived);
+  * double-dose cooldown: after a reminder is confirmed, the same elder cannot
+    be reminded again for ``cooldown_s`` seconds (per elder), so an accidental
+    double trigger cannot produce a double dose;
+  * adherence accounting: every finished reminder is kept in a bounded history
+    and summarised by :meth:`MedicationFlow.adherence_stats` for the caregiver
+    dashboard (confirmed / escalated / failed counts and the adherence rate).
 """
 from __future__ import annotations
 
@@ -30,10 +40,18 @@ class MedicationTask:
 
 
 class MedicationFlow:
-    def __init__(self, ack_timeout_s: float = 15.0):
+    def __init__(
+        self,
+        ack_timeout_s: float = 15.0,
+        cooldown_s: float = 0.0,
+        history_max: int = 200,
+    ):
         self.ack_timeout_s = float(ack_timeout_s)
+        self.cooldown_s = float(cooldown_s)
+        self.history_max = max(1, int(history_max))
         self.active: Optional[MedicationTask] = None
         self.history: List[MedicationTask] = []
+        self._last_confirmed: Dict[str, float] = {}
 
     # ------------------------------------------------------------------ queries
     def has_unfinished(self) -> bool:
@@ -43,6 +61,40 @@ class MedicationFlow:
             "reminding",
             "escalated",
         )
+
+    def cooldown_remaining(self, elder_id: str, now: float) -> float:
+        """Seconds until this elder may be reminded again (0 = allowed now)."""
+        if self.cooldown_s <= 0:
+            return 0.0
+        last = self._last_confirmed.get(elder_id)
+        if last is None:
+            return 0.0
+        return max(0.0, self.cooldown_s - (now - last))
+
+    def adherence_stats(self, elder_id: Optional[str] = None) -> dict:
+        """Summarise finished reminders (history + active) for the dashboard.
+
+        ``adherence_rate`` is confirmed / (confirmed + escalated + failed):
+        reminders that were delivered but never confirmed count against it,
+        reminders still in flight do not.
+        """
+        tasks = list(self.history)
+        if self.active is not None:
+            tasks.append(self.active)
+        if elder_id is not None:
+            tasks = [t for t in tasks if t.elder_id == elder_id]
+        counts = {"confirmed": 0, "escalated": 0, "failed": 0}
+        for t in tasks:
+            if t.state in counts:
+                counts[t.state] += 1
+        decided = counts["confirmed"] + counts["escalated"] + counts["failed"]
+        return {
+            "total": len(tasks),
+            "confirmed": counts["confirmed"],
+            "escalated": counts["escalated"],
+            "failed": counts["failed"],
+            "adherence_rate": (counts["confirmed"] / decided) if decided else None,
+        }
 
     # ------------------------------------------------------------------ create
     def start(
@@ -59,6 +111,12 @@ class MedicationFlow:
             raise RuntimeError(
                 f"medication task {self.active.task_id} is still active "
                 f"({self.active.state})"
+            )
+        remaining = self.cooldown_remaining(elder_id, now)
+        if remaining > 0:
+            # double-dose guard: the same elder was just confirmed
+            raise RuntimeError(
+                f"medication cooldown for {elder_id}: {remaining:.0f}s remaining"
             )
         self._archive_active()
         task = MedicationTask(
@@ -124,6 +182,7 @@ class MedicationFlow:
         self.active.message = (
             f"{self.active.elder_name} 服药已确认（{source}）"
         )
+        self._last_confirmed[elder_id] = now
         return self.active
 
     def tick(self, now: float) -> Optional[MedicationTask]:
@@ -142,6 +201,8 @@ class MedicationFlow:
     def _archive_active(self) -> None:
         if self.active is not None:
             self.history.append(self.active)
+            while len(self.history) > self.history_max:
+                self.history.pop(0)
             self.active = None
 
     def snapshot(self) -> Dict[str, Optional[dict]]:

@@ -184,6 +184,7 @@ class HealthMonitorNode(Node):
             payload["level"] = ev.alert.level
             payload["state"] = ev.alert.state
             payload["alert_id"] = ev.alert.alert_id
+            payload["alert_kind"] = ev.alert.kind
         msg = String()
         msg.data = json.dumps(payload, ensure_ascii=False)
         self.event_pub.publish(msg)
@@ -198,6 +199,7 @@ class HealthMonitorNode(Node):
         msg.elder_id = alert.elder_id
         msg.level = alert.level
         msg.state = alert.state
+        msg.kind = getattr(alert, "kind", "vitals")
         msg.heart_rate = float(alert.heart_rate)
         msg.spo2 = float(alert.spo2)
         msg.message = alert.message

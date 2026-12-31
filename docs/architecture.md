@@ -5,7 +5,7 @@
 | 层 | 位置 | 内容 |
 |---|---|---|
 | 接口层 | `nursing_care_interfaces/msg` | `BandData`（手环样本）、`HealthAlert`（告警状态）、`MedicationTask`（服药任务状态） |
-| 纯逻辑层 | `nursing_care/core` | `scheduler`(优先级队列/抢占/挂起 + `AlertPauseSet`)、`health`(告警状态机)、`medication`(服药流程状态机)、`patrol`(巡检进度)、`vision`(药盒 HSV 颜色分类纯函数，目前只有库函数和单测、未接入节点)、`storage`(SQLite)、`dashboard_state`(看板聚合)、`config`(YAML 读取) |
+| 纯逻辑层 | `nursing_care/core` | `scheduler`(优先级队列/抢占/挂起/按 id 取消 + `AlertPauseSet`)、`health`(告警状态机：体征告警 + 手环离线/低电量设备告警 + 按老人阈值覆盖)、`medication`(服药流程状态机 + 防重复给药冷却 + 依从性统计)、`patrol`(巡检进度 + 每航点统计 + 跳过/结果判定 + 报告)、`vision`(药盒 HSV 颜色分类 + 置信度/槽位校验，已接入可选 `vision_node` 的 `medbox_roi` 分支)、`storage`(SQLite，含 `patrol_reports` 表与生命体征裁剪)、`dashboard_state`(看板聚合，含告警历史与依从性)、`config`(YAML 读取 + 校验，含老人个体阈值 `health_overrides`) |
 | ROS 节点层 | `nursing_care/nodes` | 6 个节点 + `util`，只做订阅/发布/定时器封装（每个逻辑都不在回调里写业务规则） |
 | 看板层 | `nursing_care/web/dashboard.html` + `core/dashboard_server.py` | 标准库 `ThreadingHTTPServer`（不依赖 Flask），提供页面 + JSON API |
 | 仿真层 | `nursing_care_gazebo` | world / map / Nav2 参数 / 轮椅老人模型 / 三个 launch |
@@ -16,23 +16,23 @@
 | 节点 | 可执行 | 订阅 | 发布 | 职责 |
 |---|---|---|---|---|
 | `band_sim` | `band_sim_node` | `/nursing/sim/band_command`, `/nursing/sim/reset` | `/nursing/band` (`BandData`) | 按 `config/elders.yaml` 生成 2 位老人的手环样本（1 Hz）；可被看板强制成 `normal / mild / emergency / offline` 四种模式 |
-| `health_monitor` | `health_monitor_node` | `/nursing/band`, `/nursing/health_ack`, `/nursing/sim/reset` | `/nursing/health_alert` (`HealthAlert`), `/nursing/event` | 跑 `HealthMonitor` 告警状态机；写 SQLite（老人档案 / 生命体征 / 告警） |
-| `med_reminder` | `med_reminder_node` | `/nursing/med_command`, `/nursing/med_ack`, `/nursing/task_state`, `/nursing/sim/reset` | `/nursing/med_task` (`MedicationTask`), `/nursing/task_command`, `/nursing/event` | 服药流程状态机：收到触发 → 发 `med_remind` 任务 → 等 `task_state.done` → `reminding` → 超时 `escalated` → 确认 `confirmed` |
-| `task_manager` | `task_manager_node` | `/nursing/task_command`, `/nursing/health_alert`, `/nursing/sim/reset` | `/nursing/task_state`, `/nursing/patrol_progress`, `/nursing/patrol_report`, `/nursing/event` | 优先级调度；`nav_mode=nav2` 时逐个航点调 `nav2_msgs/action/NavigateToPose`，`sim` 时按 `sim_step_s` 虚拟推进；收到 `pending_confirm/escalated` 告警暂停当前任务，`acknowledged/resolved` 后恢复 |
-| `dashboard` | `dashboard_node` | 几乎所有 `/nursing/*` 话题 | `/nursing/sim/band_command`, `/nursing/health_ack`, `/nursing/med_command`, `/nursing/med_ack`, `/nursing/task_command`, `/nursing/sim/reset` | HTTP 服务（默认 127.0.0.1:5000，可用参数 http_host:=0.0.0.0 暴露到局域网）+ `DashboardState` 聚合 |
-| `vision`（可选） | `vision_node` | `/camera/image_raw`（参数 `image_topic`，SensorDataQoS） | `/nursing/vision/face_count` (`std_msgs/Int32`) | 只输出人脸数量（OpenCV Haar 级联），不做身份识别、不存特征（隐私口径：假名化 + 不采集人脸特征） |
+| `health_monitor` | `health_monitor_node` | `/nursing/band`, `/nursing/health_ack`, `/nursing/sim/reset` | `/nursing/health_alert` (`HealthAlert`，含 `kind=vitals｜device`), `/nursing/event` | 跑 `HealthMonitor` 告警状态机（体征降噪确认升级 + 手环离线/低电量设备告警 + 按老人阈值覆盖）；写 SQLite（老人档案 / 生命体征 / 告警） |
+| `med_reminder` | `med_reminder_node` | `/nursing/med_command`, `/nursing/med_ack`, `/nursing/task_state`, `/nursing/sim/reset` | `/nursing/med_task` (`MedicationTask`), `/nursing/task_command`, `/nursing/event` | 服药流程状态机：收到触发 → 发 `med_remind` 任务 → 等 `task_state.done` → `reminding` → 超时 `escalated` → 确认 `confirmed`；未完成时再触发发 `med_busy`，确认后冷却期内再触发发 `med_cooldown`（`med_cooldown_s`，默认 300 s） |
+| `task_manager` | `task_manager_node` | `/nursing/task_command`, `/nursing/health_alert`, `/nursing/sim/reset` | `/nursing/task_state`, `/nursing/patrol_progress`, `/nursing/patrol_report`, `/nursing/event` | 优先级调度；`nav_mode=nav2` 时逐个航点调 `nav2_msgs/action/NavigateToPose`，`sim` 时按 `sim_step_s` 虚拟推进；收到 `pending_confirm/escalated` 告警暂停当前任务，`acknowledged/resolved` 后恢复；`skip_failed_waypoints:=true` 时巡检跳过的航点记 `skipped` 并继续本轮，巡检报告写入 SQLite `patrol_reports` |
+| `dashboard` | `dashboard_node` | 几乎所有 `/nursing/*` 话题（含 `/nursing/vision/face_count` 与 `/nursing/vision/medbox`） | `/nursing/sim/band_command`, `/nursing/health_ack`, `/nursing/med_command`, `/nursing/med_ack`, `/nursing/task_command`, `/nursing/sim/reset` | HTTP 服务（默认 127.0.0.1:5000，可用参数 http_host:=0.0.0.0 暴露到局域网）+ `DashboardState` 聚合 |
+| `vision`（可选） | `vision_node` | `/camera/image_raw`（参数 `image_topic`，SensorDataQoS） | `/nursing/vision/face_count` (`std_msgs/Int32`)，`medbox_roi` 非空时另发 `/nursing/vision/medbox` (`String` JSON) | 只输出人脸数量（OpenCV Haar 级联），不做身份识别、不存特征（隐私口径：假名化 + 不采集人脸特征）；`medbox_roi` 为归一化 `x0,y0,x1,y1` 四槽条带时，用 `core/vision` 分类四槽颜色并发置信度，默认关闭 |
 
 ## 3. 话题（`nursing_care/topics.py`）
 
 | 话题 | 类型 | 说明 |
 |---|---|---|
 | `/nursing/band` | `BandData` | 手环样本（device_id, heart_rate, spo2, battery, online） |
-| `/nursing/health_alert` | `HealthAlert` | 告警状态变化（elder_id, state, level, message） |
+| `/nursing/health_alert` | `HealthAlert` | 告警状态变化（elder_id, state, level, kind, heart_rate, spo2, message）；`kind` 区分 `vitals`（体征）与 `device`（监测中断） |
 | `/nursing/health_ack` | `String` JSON | 陪护确认 `{elder_id, source}` |
 | `/nursing/med_command` | `String` JSON | 触发服药提醒 `{elder_id, med_name, slot_color}` |
 | `/nursing/med_task` | `MedicationTask` | 服药任务状态机快照 |
-| `/nursing/med_ack` | `String` JSON | 服药确认 `{elder_id}` |
-| `/nursing/task_command` | `String` JSON | `start_patrol / return_home / cancel / reset` |
+| `/nursing/med_ack` | `String` JSON | 服药确认 `{elder_id, source?, task_id?}`（带 `task_id` 时精确匹配当前提醒） |
+| `/nursing/task_command` | `String` JSON | `start_patrol / return_home / enqueue / cancel（可带 task_id 精确取消）/ reset` |
 | `/nursing/task_state` | `String` JSON | 任务快照（task_id, kind, state: running/done/failed/cancelled…） |
 | `/nursing/patrol_progress` | `String` JSON | 巡检进度（index, total, waypoint） |
 | `/nursing/patrol_report` | `String` JSON | 一轮巡检完成后的报告 |
@@ -40,6 +40,7 @@
 | `/nursing/sim/band_command` | `String` JSON | 看板→手环模拟器：强制模式 `{elder_id, mode}` |
 | `/nursing/sim/reset` | `String` JSON | 全栈复位 |
 | `/nursing/vision/face_count` | `std_msgs/Int32` | 视觉人脸计数（只发数量） |
+| `/nursing/vision/medbox` | `String` JSON | 药盒四槽颜色识别 `{slots:[{index,color,confidence}], ts}`（仅 `medbox_roi` 非空时发布） |
 
 ## 4. 三套状态机
 
@@ -49,6 +50,8 @@
 - 新任务优先级 **严格高于** 当前任务 → 抢占：当前任务挂起到 suspended 栈。
 - 任务结束（或被抢占任务恢复）时，从 `suspended + queue` 的并集里按 `(priority, seq)` 取最小者：高优先级新任务不会被先前挂起的低优先级任务挡住（2027-01-01 修复的优先级反转）。
 - `pause_for_alert()` / `resume_after_alert()`：由 `AlertPauseSet` 按 **elder_id** 记录告警挂起（老人 A 确认不会在老人 B 仍在告警时恢复机器人）；集合从空变非空才暂停，清空才恢复。
+- **按 id 取消**：`TaskScheduler.cancel(task_id)` 取消当前/排队/挂起中的任意一条任务；`task_manager` 只在被取消的正是当前执行任务时才停止本机执行（取消排队或挂起的任务不会把正在跑的导航目标一起取消）。`_seen` 去重集合用有界字典（默认 1000 条）防止长跑演示无限增长。
+- **巡检跳过语义**：`skip_failed_waypoints:=true` 时，巡检航点重试耗尽后记 `skipped` 并继续本轮（`med_remind / return_home` 永不跳过，其路线是提醒流程的必要路径）；`PatrolTracker` 记每航点 `success/fail/skip` 统计，报告带 `outcome=completed｜completed_with_skips｜failed`、`skipped`、`stats`。
 - `task_manager_node` 的 Nav2 胶水：`_try_send_goal()` 只在 `server_is_ready()` 时发；目标被拒/中止 → `_nav_fail_or_retry()` 按 `nav_retry_backoff_s`（默认 2.0 s）退避重试，最多 `nav_max_retries`（默认 3）次，仍失败才把任务置 `failed`；`nav_timeout_s`（60 s）只覆盖「等待 server 就绪 + 单次 goal」窗口。若超时时有在途 goal（`pending`），重试前先 `cancel_goal_async()` 并作废旧回调代次。
 - 所有节点用 ROS 时钟（`get_clock()`，`use_sim_time:=true` 即仿真时间）作为超时/事件时间戳的唯一时间基；纯 Python 模块不依赖时钟，时间由调用方传入。
 
@@ -68,6 +71,9 @@ normal ──连续3次异常且持续≥5s──► pending_confirm ──15s �
 - **确认 ≠ 已恢复**：`acknowledged` 之后若异常样本仍在（持续 `renotify_after_ack_s`，默认 60 s）→ 再次 `escalated`。
 - **紧急告警只能由护理端签收**（`source=caregiver`）；老人点"我没事"（`source=elder`）对 emergency 无效（核心层直接拒绝，看板也不显示该按钮）。
 - 告警 `escalated` 只是给陪护端的通知（看板 + 事件 + 日志），**不派机器人前往**。
+- **设备告警**（`kind=device`）：手环连续离线 `offline_escalate_s`（默认 300 s）且当前没有体征告警 → 升成设备告警（`level=warning`、`state=escalated`），提示"当前无法监测体征"；设备告警同样**只能护理端签收**（老人说"我没事"不成立）。手环电量 `< battery_low_pct`（默认 20%）发一次节流的 `device_low_battery` 事件，回到阈值 +5% 才重新布防（回差）。
+- **个体化阈值**：`config/elders.yaml` 里老人可带 `health_overrides`（扁平 `HealthConfig` 字段名，如李爷爷卧床 `hr_high: 115 / hr_low: 48`）；覆盖值按同一套规则校验，紧急阈值与合法范围不可被覆盖成自相矛盾。
+- **告警历史**：`HealthMonitor.alert_history()` 保留最近 200 条 `HealthAlert`（含已解除）；看板另存最近 50 条状态变化（`alert_history`），便于回看"谁在什么时候被解除"。
 
 ### 4.3 服药提醒（`core/medication.py`）
 
@@ -80,7 +86,9 @@ idle ──trigger──► scheduled ──任务 done──► reminding ─�
 
 - `reminding/escalated` 的 `ack` 都算确认（可按 `task_id` 精确匹配）；`ack_timeout_s` 由 launch 参数传（默认 15 s，冒烟脚本用 3 s）。
 - **单活跃提醒**：`MedicationFlow.has_unfinished()` 为真时（已有 `scheduled/reminding/escalated` 的提醒），再触发新提醒会被明确拒绝（`med_busy` 事件 + 提示"请先处理"），**不会**把未确认的提醒静默覆盖；核心层 `start()` 此时抛 `RuntimeError`。
-- 送药任务失败/取消：`MedicationFlow.fail()` 置 `failed`，并记录历史。
+- **防重复给药（冷却）**：某位老人刚确认服药后 `cooldown_s`（节点参数 `med_cooldown_s`，默认 300 s）内再次触发该老人的提醒会被拒绝（`med_cooldown` 事件，提示剩余秒数）；冷却按老人分开计算，不影响另一位老人。
+- 送药任务失败/取消：`MedicationFlow.fail()` 置 `failed` 并记录历史；`failed` 的提醒事后补 ack **不会**被翻成 `confirmed`（不伪报送达）。
+- **依从性统计**：`MedicationFlow.adherence_stats()`（可选按老人）给出 `confirmed / escalated / failed / total / adherence_rate`，分母是「已判定」的三类状态，`scheduled/reminding` 等未定状态不计入；看板 `med_adherence` 用同一口径汇总每个 `task_id` 的最终状态。
 - 这是有意的单槽设计：同一时刻只提醒一位老人；看板/接口层面提示忙，不给"静默覆盖"的错觉。
 
 ## 5. 控制台 API（`core/dashboard_server.py`）
@@ -88,12 +96,12 @@ idle ──trigger──► scheduled ──任务 done──► reminding ─�
 | 方法 | 路径 | 请求体 | 作用 |
 |---|---|---|---|
 | GET | `/` | — | 单页控制台 |
-| GET | `/api/state` | — | 聚合状态：elders / alerts / task / task_history / med / med_history / patrol / events / vision |
+| GET | `/api/state` | — | 聚合状态：elders / alerts / alert_history / task / task_history / med / med_history / med_adherence / patrol / events / vision |
 | POST | `/api/sim/band` | `{elder_id, mode}` | 设置手环模拟模式 |
 | POST | `/api/health/ack` | `{elder_id, source}` | 确认健康告警 |
 | POST | `/api/med/trigger` | `{elder_id, med_name, slot_color}` | 触发服药提醒 |
-| POST | `/api/med/ack` | `{elder_id}` | 确认服药 |
-| POST | `/api/task` | `{action: start_patrol｜return_home｜cancel｜reset}` | 任务指令 |
+| POST | `/api/med/ack` | `{elder_id, task_id?}` | 确认服药（带 `task_id` 时精确匹配当前提醒） |
+| POST | `/api/task` | `{action: start_patrol｜return_home｜cancel｜reset, task_id?}` | 任务指令（`cancel` 带 `task_id` 只取消那一条；取消排队/挂起任务不会打断当前导航） |
 | POST | `/api/reset` | — | 清空告警 / 任务 / 服药 / 巡检状态 |
 
 ## 6. 仿真与 Nav2

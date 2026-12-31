@@ -2,6 +2,32 @@
 
 本文件按迭代轮次记录可交付版本的变化。更详细的「发现 → 修复 → 验证」见 `docs/iterations.md`，原始输出见 `docs/evidence/`。
 
+## [v0.5.0] — 2026-12-31（第 5 轮：核心模型全面优化 + 二次 GitHub 调研）
+
+### 新增
+- **健康告警模型**（`core/health.py`）：设备级告警（手环离线超 `offline_escalate_s` → `kind=device` 的 escalated 告警，仅护理端可签收；低电量节流 + 回差重申）；按老人 `health_overrides` 个体化阈值（同一套校验，避免覆盖成自相矛盾的阈值）；`HealthMonitor.alert_history()` 告警历史（含已解除）；`HealthAlert.kind` 字段（`vitals｜device`）。
+- **服药模型**（`core/medication.py`）：确认后的按老人防重复给药冷却 `cooldown_s`（节点参数 `med_cooldown_s`，默认 300 s，`med_cooldown` 事件）；`adherence_stats()` 依从性统计（`confirmed/escalated/failed/total/adherence_rate`）；有界历史 `history_max`。
+- **巡检模型**（`core/patrol.py`）：`skip()` / `mark_failed()` 跳过语义、每航点 `success/fail/skip` 统计、报告 `outcome=completed｜completed_with_skips｜failed` + `skipped`/`stats`。
+- **调度**（`core/scheduler.py`）：`cancel(task_id)` 按 id 取消（当前/排队/挂起），有界去重集合。
+- **存储**（`core/storage.py`）：`patrol_reports` 表 + 索引、`record_patrol_report` / `recent_patrol_reports`、`alert_history()`、`vitals_since()`、`prune_vitals()` 保留期裁剪。
+- **看板**（`core/dashboard_state.py`、`web/dashboard.html`）：`alert_history` 告警记录（含已解除）、`med_adherence` 依从性、设备告警横幅（不显示"我没事"按钮）、巡检报告显示跳过与 `outcome`、药盒识别结果（仅当 `medbox_roi` 开启）、服药确认带 `task_id`。
+- **视觉**（`core/vision.py`、`nodes/vision_node.py`）：`majority_color_with_confidence` / `slot_colors_from_strip` / `verify_medbox_observation`；`vision_node` 新增可选 `medbox_roi` 分支（归一化四槽条带 → 分类四槽颜色并发 `/nursing/vision/medbox`），默认关闭，仍不做人脸身份识别。
+- **节点/配置**：`task_manager_node` 新增 `skip_failed_waypoints` 参数；`med_reminder_node` 新增 `med_cooldown_s`；`core_stack.launch.py` 透传 `nav_timeout_s / nav_max_retries / skip_failed_waypoints / med_cooldown_s / medbox_roi`；`config/health_rules.yaml` 增 `device` 段；`config/elders.yaml` 李爷爷加 `health_overrides`（`hr_high 115 / hr_low 48`）。
+- **测试**：新增 `test/test_core_extended.py`（24 条），覆盖上述行为；`sim/dry_run_demo.py` 增加防重复给药、送药失败、依从性、手环离线设备告警、巡检跳过等断言。
+- **文档**：`docs/github_survey.md` 二次调研（clone 验证 8 个仓库）与采纳/不采纳清单；`docs/architecture.md`、`README.md` 同步新行为。
+
+### 修复
+- `task_manager_node`：`cancelled` 事件只在被取消的是当前执行任务时才 `_stop_execution()`，取消排队/挂起任务不再误取消正在跑的导航目标；`skip` 的航点也写入 `patrol_logs`；`_patrol_reports` 在 reset 时清空。
+- `dashboard_node`：`/api/med/ack` 透传可选 `task_id`；订阅 `/nursing/vision/medbox` 写入看板 `vision.medbox`；`HealthAlert.kind` 透传到看板。
+- `core/config.py`：`load_waypoints` 校验坐标必须为有限数值（`abc`/`inf` 直接报错）；`Elder` 拒绝空 `device_id` 并校验 `health_overrides` 类型。
+- `health_monitor_node`：事件 payload 增加 `alert_kind`（不让 `kind` 被 `vitals|device` 顶掉）。
+
+### 验证
+- `pytest test -q`：**76 passed**（52 → 76，新增 24 条）。
+- `tools/check_geometry.py`：ALL GEOMETRY CHECKS PASSED（58.62 m，8 航点 0.35–1.20 m，4 门洞 1.40/1.40/3.20/4.80 m）。
+- `python -m nursing_care.sim.dry_run_demo`：`passed: true`（新增 7 项检查全部 true）。
+- 说明：本轮环境无 ROS 2 / Gazebo，`colcon build`、`smoke_core_ros.py`、`full_demo.launch.py` **未重跑**（上一轮实测数字仍见 `docs/metrics.md`）；节点与 launch 文件已用 `py_compile` 校验语法。
+
 ## [v0.4.0] — 2027-01-01（第 4 轮：收尾打磨、文档对齐、证据刷新）
 
 ### 新增

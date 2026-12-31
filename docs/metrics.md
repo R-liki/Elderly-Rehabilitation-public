@@ -3,12 +3,23 @@
 环境：云主机 Ubuntu 22.04，2 核 / 4 GB RAM，无显示器（`gui:=false`），ROS 2 Humble + Gazebo Classic 11.10.2 + Nav2 Humble。
 所有数字都来自本表所列命令的实际输出，原始输出存 `docs/evidence/`。
 
-## 1. 编译与单测
+## 0. 第 5 轮复测（2026-12-31，本环境无 ROS 2 / Gazebo）
+
+| 项目 | 命令 | 结果 |
+|---|---|---|
+| 单元测试 | `pytest test -q`（11 个文件） | **76 passed**（第 4 轮为 52 passed；新增 `test/test_core_extended.py` 24 条） |
+| 几何校验 | `python3 tools/check_geometry.py` | ALL GEOMETRY CHECKS PASSED（58.62 m，8 航点 0.35–1.20 m，4 门洞 1.40/1.40/3.20/4.80 m） |
+| 离线三幕演练 | `python3 -m nursing_care.sim.dry_run_demo` | `passed: true`（新增防重复给药、送药失败、依从性、手环离线设备告警、巡检跳过 7 项断言） |
+| 节点/launch 语法 | `python -m py_compile` | 通过 |
+
+说明：本轮没有 ROS 2 / Gazebo 环境，`colcon build`、`smoke_core_ros.py`、`full_demo.launch.py` **未重跑**；下表 2–6 节仍是第 4 轮（2027-01-01）云主机实测值。`smoke_core_ros.py` 本轮新增第 13 项检查 `act2_med_cooldown_guard`，需在有 ROS 2 的机器上复跑确认。
+
+## 1. 编译与单测（第 4 轮实测）
 
 | 项目 | 命令 | 结果 | 证据 |
 |---|---|---|---|
 | 编译 3 个包 | `colcon build --symlink-install --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3` | 3 packages finished [6.38s]，rc=0 | `evidence/colcon_build_summary.txt` |
-| 单元测试 | `pytest test -q`（`nursing_care/test`，10 个文件） | **52 passed in 1.24s** | `evidence/pytest_52_passed.txt` |
+| 单元测试 | `pytest test -q`（`nursing_care/test`，第 4 轮 10 个文件 / 第 5 轮 11 个文件） | 第 4 轮 **52 passed in 1.24s**；第 5 轮 **76 passed** | `evidence/pytest_52_passed.txt` |
 
 测试文件：`test_config / test_dashboard_server / test_dashboard_state / test_dry_run / test_health / test_medication / test_patrol / test_scheduler / test_storage / test_vision`。
 

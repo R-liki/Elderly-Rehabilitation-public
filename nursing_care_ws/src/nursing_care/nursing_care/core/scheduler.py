@@ -60,19 +60,24 @@ class TaskScheduler:
       lower-priority task that was suspended earlier.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, seen_max: int = 1000) -> None:
         self.current: Optional[Task] = None
         self.queue: List[Task] = []
         self.suspended: List[Task] = []
         self.paused: bool = False
         self._seq: int = 0
-        self._seen: set = set()
+        # bounded duplicate guard: task ids are uuids, but a long-running
+        # demo must not grow this set forever (dict keeps insertion order)
+        self._seen: Dict[str, None] = {}
+        self._seen_max = max(1, int(seen_max))
 
     # ------------------------------------------------------------------ submit
     def submit(self, task: Task) -> List[str]:
         if task.task_id in self._seen:
             return []
-        self._seen.add(task.task_id)
+        self._seen[task.task_id] = None
+        while len(self._seen) > self._seen_max:
+            self._seen.pop(next(iter(self._seen)))
         self._seq += 1
         task.seq = self._seq
         if task.priority is None:
@@ -121,6 +126,23 @@ class TaskScheduler:
         if not self.paused:
             events.extend(self._start_next())
         return events
+
+    def cancel(self, task_id: str) -> List[str]:
+        """Cancel one task by id, wherever it currently sits.
+
+        Cancelling the running task behaves like :meth:`cancel_current`;
+        cancelling a queued/suspended task just drops it (the running task is
+        untouched).  Unknown ids return no events.
+        """
+        if self.current is not None and self.current.task_id == task_id:
+            return self.cancel_current("cancelled by id")
+        for pool in (self.queue, self.suspended):
+            for task in pool:
+                if task.task_id == task_id:
+                    pool.remove(task)
+                    task.state = "cancelled"
+                    return [f"cancelled:{task_id}"]
+        return []
 
     # ------------------------------------------------------------------ alerts
     def pause_for_alert(self) -> List[str]:

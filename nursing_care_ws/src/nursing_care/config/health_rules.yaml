@@ -17,3 +17,6 @@ validity:
   hr_max: 220.0
   spo2_min: 50.0
   spo2_max: 100.0
+device:
+  offline_escalate_s: 300.0  # 手环连续离线 5 分钟 → 护理员确认「监测中断」告警
+  battery_low_pct: 20.0      # 电量低于 20% 提醒换电池（回差 +5% 才再次提醒）
