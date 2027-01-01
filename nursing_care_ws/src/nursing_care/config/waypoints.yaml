@@ -1,0 +1,28 @@
+# 疗养院 5 区仿真航点表（单位：m / rad；坐标与 nursing_home.world 对应）
+frame_id: map
+
+waypoints:
+  home:            {x: 4.6,  y: -4.2,  yaw: 1.5708}   # 机器人服务台 / 充电位前，朝北
+  corridor_east:   {x: 4.2,  y: 0.0,    yaw: 1.5708}   # 中央走廊东段
+  rehab_door:      {x: 2.6,  y: 0.85,   yaw: 1.5708}   # 康复中心门口（门洞中心 x=2.6）
+  rehab_end:       {x: 2.6,  y: 4.35,   yaw: 1.5708}   # 康复中心终点（平行杠尽头）
+  bedroom_door:    {x: -3.1, y: 0.85,   yaw: 1.5708}   # 卧室门口（门洞中心 x=-3.1）
+  bedside:         {x: -4.65, y: 3.05,  yaw: 1.935}    # 卧室床边（面向李爷爷头部）
+  living:          {x: -3.2, y: -2.15,  yaw: -1.5708}  # 公共娱乐区（王奶奶正前方，面朝南）
+  medicine_desk:   {x: 1.8,  y: -2.15,  yaw: -1.5708}  # 人工服务台分药柜台前（面朝南）
+
+# 一轮巡检：从 home 出发，依次到 8 个航点（含返回 home）
+patrol_route:
+  - corridor_east
+  - rehab_door
+  - rehab_end
+  - bedroom_door
+  - bedside
+  - living
+  - medicine_desk
+  - home
+
+# 两种吃药提醒路线：先到分药台，再到老人所在位置
+med_routes:
+  elder_li: [medicine_desk, bedside]
+  elder_wang: [medicine_desk, living]

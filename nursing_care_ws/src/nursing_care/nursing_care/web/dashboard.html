@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>颐护智伴 · 护理端控制台</title>
+<style>
+  :root{
+    --bg:#f4f6f8; --card:#ffffff; --ink:#18212b; --muted:#6b7785;
+    --line:#dde3ea; --brand:#1f6feb; --brand-soft:#e8f1ff;
+    --ok:#1a7f37; --warn:#b26a00; --warn-bg:#fff4d6; --danger:#c62828; --danger-bg:#ffe9e7;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line);
+         padding:14px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0}
+  header .sub{color:var(--muted);font-size:12px}
+  header .spacer{flex:1}
+  .status-dot{width:9px;height:9px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:6px}
+  .status-dot.off{background:#9aa5b1}
+  main{max-width:1280px;margin:0 auto;padding:18px 20px 60px}
+  .row{display:flex;align-items:center;gap:10px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;margin-bottom:14px}
+  .card h2{font-size:15px;margin:0 0 8px}
+  .card h3{font-size:13px;color:var(--muted);font-weight:600;margin:0 0 6px;letter-spacing:.02em}
+  .sub{color:var(--muted);font-size:12px}
+  .badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;background:var(--brand-soft);color:var(--brand)}
+  .badge.normal{background:#e6f4ea;color:var(--ok)}
+  .badge.pending_confirm{background:var(--warn-bg);color:var(--warn)}
+  .badge.acknowledged{background:var(--brand-soft);color:var(--brand)}
+  .badge.escalated{background:var(--danger-bg);color:var(--danger)}
+  .elder-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px}
+  .elder-card.escalated{border-color:#e57373;box-shadow:0 0 0 3px rgba(198,40,40,.08)}
+  .elder-card.pending_confirm{border-color:#e0b252;box-shadow:0 0 0 3px rgba(178,106,0,.08)}
+  .vitals{display:flex;gap:10px;margin:12px 0}
+  .vitals>div{flex:1;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:8px 10px;text-align:center}
+  .vitals .v{font-size:24px;font-weight:700}
+  .vitals .u{font-size:11px;color:var(--muted);margin-left:3px}
+  .vitals small{display:block;color:var(--muted)}
+  button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px;font-size:12px;
+         cursor:pointer;color:var(--ink)}
+  button:hover{background:#f3f6fa}
+  button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  button.danger{background:#fff;border-color:#e3a4a0;color:var(--danger)}
+  .btn-row{display:flex;flex-wrap:wrap;gap:6px}
+  .alert-banner{border-radius:var(--radius);padding:14px 18px;margin-bottom:14px;border:1px solid var(--line);background:#fff}
+  .alert-banner.escalated{background:var(--danger-bg);border-color:#e3a4a0}
+  .alert-banner.pending_confirm{background:var(--warn-bg);border-color:#e6c46d}
+  .alert-banner .title{font-weight:700;font-size:15px}
+  .kv{display:grid;grid-template-columns:110px 1fr;gap:4px 10px;font-size:13px}
+  .kv .k{color:var(--muted)}
+  .progress{height:8px;background:#eef2f6;border-radius:99px;overflow:hidden;margin:6px 0}
+  .progress>div{height:100%;background:var(--brand);width:0;transition:width .3s}
+  .events{list-style:none;margin:0;padding:0;max-height:280px;overflow:auto}
+  .events li{padding:6px 0;border-bottom:1px dashed var(--line);font-size:12.5px;display:flex;gap:8px}
+  .events li:last-child{border-bottom:none}
+  .events .t{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .events .k{font-weight:600;white-space:nowrap}
+  .muted{color:var(--muted)}
+  .swatch{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:middle}
+  .two-col{display:grid;grid-template-columns:1.1fr .9fr;gap:14px}
+  @media (max-width:980px){.two-col{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>颐护智伴 · 护理端控制台</h1>
+    <div class="sub">疗养院 5 区仿真 · 巡检 / 服药提醒 / 健康异常确认升级</div>
+  </div>
+  <div class="spacer"></div>
+  <div class="sub"><span class="status-dot" id="conn-dot"></span><span id="conn-text">连接中…</span></div>
+  <div class="sub" id="clock">--:--:--</div>
+  <button onclick="post('/api/reset',{})">复位演示</button>
+</header>
+<main>
+  <div id="alert-zone"></div>
+
+  <div class="two-col">
+    <section>
+      <div class="card" id="task-card"></div>
+      <div class="card" id="med-card"></div>
+      <div class="card" id="patrol-card"></div>
+    </section>
+    <section>
+      <div class="card">
+        <h2>事件时间线</h2>
+        <ul class="events" id="events"></ul>
+      </div>
+    </section>
+  </div>
+
+  <h2 style="font-size:15px;margin:18px 0 10px">在住老人（模拟手环）</h2>
+  <section class="grid" id="elders"></section>
+
+  <div class="card" style="margin-top:14px">
+    <h2>演示操作</h2>
+    <div class="btn-row">
+      <button class="primary" onclick="post('/api/task',{action:'start_patrol'})">开始巡检</button>
+      <button onclick="post('/api/med/trigger',{elder_id:'elder_li',med_name:'降压药',slot_color:'red'})">到点吃药（李爷爷）</button>
+      <button onclick="post('/api/med/ack',{elder_id:'elder_li'})">已协助服药</button>
+      <button onclick="post('/api/task',{action:'cancel'})">取消当前任务</button>
+      <button onclick="post('/api/task',{action:'return_home'})">回充电位</button>
+    </div>
+    <div class="sub" style="margin-top:8px">接口： POST /api/sim/band · /api/health/ack · /api/med/trigger · /api/med/ack · /api/task · /api/reset · GET /api/state</div>
+  </div>
+</main>
+
+<script>
+const HEALTH_LABEL={normal:'正常',pending_confirm:'待确认',acknowledged:'已确认',escalated:'已升级'};
+const TASK_LABEL={running:'执行中',suspended:'已挂起',queued:'排队中',done:'已完成',failed:'失败',cancelled:'已取消',idle:'空闲'};
+const MED_LABEL={scheduled:'已排程',reminding:'提醒中',confirmed:'已确认',escalated:'已升级',failed:'失败',idle:'空闲'};
+let spoken = new Set();
+let lastState = null;
+
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function t(ts){if(!ts) return '--:--:--'; const d=new Date(ts*1000);
+  return d.toLocaleTimeString('zh-CN',{hour12:false});}
+function tilde(x,n=0){return (x===null||x===undefined)?'--':Number(x).toFixed(n);}
+
+async function post(path, body){
+  try{
+    const r = await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+    const j = await r.json();
+    if(!j.ok) console.warn('command failed',path,j);
+    return j;
+  }catch(e){ console.error(e); }
+}
+
+function renderAlerts(st){
+  const alerts = Object.values(st.alerts||{});
+  const zone = document.getElementById('alert-zone');
+  const active = alerts.filter(a=>a.state!=='resolved');
+  if(active.length===0){ zone.innerHTML=''; return; }
+  zone.innerHTML = active.map(a=>{
+    const who = (st.elders.find(e=>e.id===a.elder_id)||{}).name || a.elder_id;
+    return `<div class="alert-banner ${esc(a.state)}">
+      <div class="row"><div class="title">${a.level==='emergency'?'紧急告警':'健康异常'} · ${esc(who)}</div>
+      <div class="spacer" style="flex:1"></div>
+      <span class="badge ${esc(a.state)}">${HEALTH_LABEL[a.state]||a.state}</span></div>
+      <div style="margin-top:6px">${esc(a.message)}</div>
+      <div class="btn-row" style="margin-top:8px">
+        ${a.level==='emergency' ? '' : `<button class="primary" onclick="post('/api/health/ack',{elder_id:'${esc(a.elder_id)}',source:'elder'})">老人确认：我没事</button>`}
+        <button ${a.level==='emergency' ? 'class="primary"' : ''} onclick="post('/api/health/ack',{elder_id:'${esc(a.elder_id)}',source:'caregiver'})">护理端签收</button>
+      </div>
+    </div>`;
+  }).join('');
+  // Voice prompt once per alert state (best effort; needs a prior user gesture).
+  active.forEach(a=>{
+    const key = a.alert_id + ':' + a.state;
+    if((a.state==='pending_confirm'||a.state==='escalated') && !spoken.has(key)){
+      spoken.add(key);
+      try{
+        const who = (st.elders.find(e=>e.id===a.elder_id)||{}).name || '';
+        const u = new SpeechSynthesisUtterance(`${who}，${a.message}`);
+        u.lang='zh-CN'; u.rate=1.05;
+        window.speechSynthesis && window.speechSynthesis.speak(u);
+      }catch(e){}
+    }
+  });
+}
+
+function renderTask(st){
+  const task = st.task;
+  const el = document.getElementById('task-card');
+  if(!task){
+    el.innerHTML = `<h2>当前任务</h2><div class="muted">暂无任务，点击“开始巡检”或“到点吃药”触发。</div>`;
+    return;
+  }
+  el.innerHTML = `<h2>当前任务 <span class="badge">${TASK_LABEL[task.state]||task.state}</span></h2>
+    <div class="kv">
+      <div class="k">任务</div><div>${esc(task.kind)} <span class="muted">(${esc(task.task_id)})</span></div>
+      <div class="k">优先级</div><div>P${esc(task.priority)}</div>
+      <div class="k">详情</div><div>${esc(task.detail||'—')}</div>
+    </div>`;
+}
+
+function renderMed(st){
+  const m = st.med;
+  const el = document.getElementById('med-card');
+  if(!m || m.state==='idle'){
+    el.innerHTML = `<h2>服药提醒</h2><div class="muted">暂无服药任务。</div>`;
+    return;
+  }
+  el.innerHTML = `<h2>服药提醒 <span class="badge ${m.state==='escalated'?'escalated':(m.state==='confirmed'?'normal':'pending_confirm')}">${MED_LABEL[m.state]||m.state}</span></h2>
+    <div class="kv">
+      <div class="k">老人</div><div>${esc(m.elder_name||m.elder_id)}</div>
+      <div class="k">药品</div><div>${esc(m.med_name)}</div>
+      <div class="k">药盒槽位</div><div><span class="swatch" style="background:${esc(m.slot_color)}"></span>${esc(m.slot_color)}</div>
+      <div class="k">状态</div><div>${esc(m.message||'')}</div>
+    </div>
+    <div class="btn-row" style="margin-top:8px">
+      <button class="primary" onclick="post('/api/med/ack',{elder_id:'${esc(m.elder_id)}'})">已协助服药</button>
+    </div>`;
+}
+
+function renderPatrol(st){
+  const p = st.patrol||{}; const pr = p.progress; const rep = p.report;
+  const el = document.getElementById('patrol-card');
+  let html = '<h2>巡检</h2>';
+  if(pr){
+    const pct = pr.total? Math.round(100*pr.index/pr.total):0;
+    html += `<div>${esc(pr.waypoint||'')} <span class="muted">(${pr.index}/${pr.total})</span></div>
+      <div class="progress"><div style="width:${pct}%"></div></div>`;
+  }else{
+    html += `<div class="muted">暂无巡检进度。</div>`;
+  }
+  if(rep){
+    html += `<div class="sub" style="margin-top:6px">最近一轮：${rep.visited?rep.visited.length:0}/${rep.total||'?'} 个航点，用时 ${Number(rep.duration_s||0).toFixed(1)} s，${rep.success?'完成':'未完成'}</div>`;
+  }
+  el.innerHTML = html;
+}
+
+function renderElders(st){
+  const wrap = document.getElementById('elders');
+  wrap.innerHTML = (st.elders||[]).map(e=>{
+    const cls = e.health_state==='escalated'?'escalated':(e.health_state==='pending_confirm'?'pending_confirm':'');
+    return `<div class="elder-card ${cls}">
+      <div class="row"><h2 style="margin:0;font-size:16px">${esc(e.name)}</h2>
+        <span class="badge ${esc(e.health_state)}">${HEALTH_LABEL[e.health_state]||e.health_state}</span>
+        <div style="flex:1"></div><span class="sub">${esc(e.room)} · ${esc(e.device_id)}</span></div>
+      <div class="vitals">
+        <div><span class="v">${tilde(e.heart_rate)}</span><span class="u">bpm</span><small>心率</small></div>
+        <div><span class="v">${tilde(e.spo2)}</span><span class="u">%</span><small>血氧</small></div>
+        <div><span class="v">${tilde(e.battery)}</span><span class="u">%</span><small>手环电量</small></div>
+      </div>
+      <div class="sub" style="margin-bottom:8px">手环：${e.online?'在线':'离线'}${e.alert&&e.alert.message?' · '+esc(e.alert.message):''}</div>
+      <div class="btn-row">
+        <button onclick="post('/api/sim/band',{elder_id:'${e.id}',mode:'mild'})">模拟轻微异常</button>
+        <button class="danger" onclick="post('/api/sim/band',{elder_id:'${e.id}',mode:'emergency'})">模拟紧急</button>
+        <button onclick="post('/api/sim/band',{elder_id:'${e.id}',mode:'normal'})">恢复正常</button>
+        <button onclick="post('/api/sim/band',{elder_id:'${e.id}',mode:'offline'})">模拟离线</button>
+        <button onclick="post('/api/health/ack',{elder_id:'${e.id}',source:'elder'})">确认我没事</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderEvents(st){
+  const el = document.getElementById('events');
+  el.innerHTML = (st.events||[]).slice(0,40).map(e=>`<li>
+    <span class="t">${t(e.ts)}</span>
+    <span class="k">${esc(e.kind||'')}</span>
+    <span>${esc(e.message||'')}</span>
+  </li>`).join('') || '<li class="muted">暂无事件</li>';
+}
+
+function render(st){
+  lastState = st;
+  renderAlerts(st); renderTask(st); renderMed(st); renderPatrol(st);
+  renderElders(st); renderEvents(st);
+  document.getElementById('clock').textContent = t(st.server_time || Date.now()/1000);
+}
+
+async function loop(){
+  try{
+    const r = await fetch('/api/state',{cache:'no-store'});
+    const st = await r.json();
+    render(st);
+    document.getElementById('conn-dot').className='status-dot';
+    document.getElementById('conn-text').textContent='已连接';
+  }catch(e){
+    document.getElementById('conn-dot').className='status-dot off';
+    document.getElementById('conn-text').textContent='连接中断';
+  }
+  setTimeout(loop, 1000);
+}
+loop();
+</script>
+</body>
+</html>

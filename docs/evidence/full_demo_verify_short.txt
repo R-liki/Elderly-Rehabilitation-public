@@ -1,0 +1,20 @@
+nav2 active at 4s
+  progress None None
+  progress None None
+  progress None None
+  progress None None
+  progress None None
+  progress None None
+  progress 1 corridor_east
+reached waypoint index 1
+mesh_errors=0
+goal_checker_warn=1
+warn_lines:
+[task_manager_node-17] [WARN] [1798738014.521585179] [task_manager]: navigate_to_pose failed for waypoint 'corridor_east', retry 1/3 in 2.0s
+[controller_server-7] [WARN] [1798738016.562749127] [controller_server]: No goal checker was specified in parameter 'current_goal_checker'. Server will use only
+[bt_navigator-11] [WARN] [1798738035.355236587] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[bt_navigator-11] [WARN] [1798738035.389640508] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[bt_navigator-11] [WARN] [1798738035.478826625] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[bt_navigator-11] [WARN] [1798738035.491303711] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[bt_navigator-11] [WARN] [1798738045.478387326] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[bt_navigator-11] [WARN] [1798738102.273242224] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!

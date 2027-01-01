@@ -1,0 +1,42 @@
+# 第 4 轮（最终）全链路巡检证据 — full_demo.launch.py gui:=false（2027-01-01）
+# 环境: 云主机 2 核/4 GB 无头, ROS 2 Humble + Gazebo Classic 11 + Nav2 Humble
+# launch: ros2 launch nursing_care_gazebo full_demo.launch.py gui:=false http_port:=5061 ack_timeout_s:=5.0
+# 说明: 此版 full_demo.launch.py 中 Gazebo 先起, Nav2 延后 10 s, 核心养护栈延后 22 s
+
+== 关键日志（/tmp/full_demo_final.log 摘录）==
+[task_manager_node-17] [INFO] [1798739790.049800621] [task_manager]: submit task patrol_e65a6c9c kind=patrol priority=3
+[task_manager_node-17] [INFO] [1798739790.054587068] [task_manager]: start task patrol_e65a6c9c (from waypoint #0)
+[controller_server-7] [INFO] [1798739814.804288877] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798739814.842247826] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798739829.099613750] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798739829.133552096] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798739849.129232833] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798739849.168288527] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798739907.110632711] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798739907.150134790] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798739923.504903848] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798739923.540284565] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798739956.725797625] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798739956.759680464] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798739993.811904152] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798739993.848769222] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798740020.496984205] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798740020.536385874] [bt_navigator]: Goal succeeded
+[task_manager_node-17] [INFO] [1798740020.563473148] [task_manager]: task patrol_e65a6c9c finished (ok=True); handing back to scheduler
+
+== 控制台轮询（/tmp/full_demo_full.out 摘录）==
+dashboard up after ~28s
+elders: [('elder_li', True), ('elder_wang', True)]
+picked_up_attempt=1
+t=004s task= patrol running | progress= None / None None
+t=064s task= patrol running | progress= 3 / 8 rehab_end
+TASK_DONE at t=276s
+final_task_state=done
+task: {'task_id': 'patrol_e65a6c9c', 'kind': 'patrol', 'state': 'done', 'ok': None, 'message': None}
+report: {'total': 8, 'visited': ['corridor_east', 'rehab_door', 'rehab_end', 'bedroom_door', 'bedside', 'living', 'medicine_desk', 'home'], 'duration_s': 195.5}
+
+== 汇总 ==
+goal_reached_count = 8
+goal_succeeded_count = 8
+nav_retries = 0
+start_epoch = 1798739790.05 ; finished_epoch = 1798740020.56 ; wall = 230.5 s (report.duration_s = 195.5 s)

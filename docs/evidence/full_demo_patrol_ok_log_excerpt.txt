@@ -1,0 +1,27 @@
+# full_demo.launch.py (gui:=false) run 2027-01-01 — key lines from /tmp/full_demo.log
+# (wall-clock ROS timestamps in seconds; patrol submitted at 1798737757.12, finished at 1798737964.30)
+
+[task_manager_node-17] [INFO] [1798737747.446731886] [task_manager]: task_manager ready (nav_mode=nav2, waypoints=8, patrol=8)
+[task_manager_node-17] [INFO] [1798737757.120735476] [task_manager]: submit task patrol_37757114 kind=patrol priority=3
+[task_manager_node-17] [INFO] [1798737757.125736900] [task_manager]: start task patrol_37757114 (from waypoint #0)
+[controller_server-7] [INFO] [1798737777.762030391] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798737777.806153655] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798737789.825400039] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798737789.858669400] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798737807.194986716] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798737807.229453418] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798737854.761213824] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798737854.794796803] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798737868.803151502] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798737868.836261869] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798737897.761303693] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798737897.805305775] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798737933.026099481] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798737933.060252643] [bt_navigator]: Goal succeeded
+[controller_server-7] [INFO] [1798737964.145052951] [controller_server]: Reached the goal!
+[bt_navigator-11] [INFO] [1798737964.176872663] [bt_navigator]: Goal succeeded
+[task_manager_node-17] [INFO] [1798737964.299453224] [task_manager]: task patrol_37757114 finished (ok=True); handing back to scheduler
+
+# counts
+Reached the goal!: 8
+Goal succeeded:    8

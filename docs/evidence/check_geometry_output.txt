@@ -1,0 +1,31 @@
+# python3 tools/check_geometry.py  (2027-01-01, after round-4 fixes)
+== waypoint clearance ==
+  home           ( 4.60, -4.20) clearance=0.35 m  OK
+  corridor_east  ( 4.20,  0.00) clearance=1.20 m  OK
+  rehab_door     ( 2.60,  0.85) clearance=0.84 m  OK
+  rehab_end      ( 2.60,  4.35) clearance=0.77 m  OK
+  bedroom_door   (-3.10,  0.85) clearance=0.84 m  OK
+  bedside        (-4.65,  3.05) clearance=0.45 m  OK
+  living         (-3.20, -2.15) clearance=0.55 m  OK
+  medicine_desk  ( 1.80, -2.15) clearance=0.45 m  OK
+== route reachability (A*, clearance > 0.22 m) ==
+  patrol home->corridor_east              4.37 m
+  patrol corridor_east->rehab_door        1.95 m
+  patrol rehab_door->rehab_end            3.50 m
+  patrol rehab_end->bedroom_door          8.77 m
+  patrol bedroom_door->bedside            2.86 m
+  patrol bedside->living                  5.80 m
+  patrol living->medicine_desk            5.96 m
+  patrol medicine_desk->home              3.60 m
+  med[elder_li] home->medicine_desk       3.60 m
+  med[elder_li] medicine_desk->bedside    8.65 m
+  med[elder_wang] home->medicine_desk     3.60 m
+  med[elder_wang] medicine_desk->living   5.96 m
+  total planned length: 58.62 m
+== doors ==
+  door_bedroom     width=1.40 m  OK
+  door_rehab       width=1.40 m  OK
+  opening_living   width=3.20 m  OK
+  opening_service  width=4.80 m  OK
+
+ALL GEOMETRY CHECKS PASSED

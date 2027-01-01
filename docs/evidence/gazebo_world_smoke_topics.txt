@@ -1,0 +1,36 @@
+=== topics
+/camera/camera_info
+/camera/image_raw
+/clock
+/cmd_vel
+/imu
+/joint_states
+/link_states
+/model_states
+/odom
+/parameter_events
+/performance_metrics
+/robot_description
+/rosout
+/scan
+/tf
+/tf_static
+=== services
+/delete_entity
+/get_entity_state
+/set_entity_state
+/spawn_entity
+=== scan range_min
+0.11999999731779099
+---
+=== scan range_max
+3.5
+---
+=== odom position
+x: 4.599999996494564
+y: -4.198807855876053
+z: 0.007818298210720883
+---
+=== model names
+['ground', 'floor_corridor', 'floor_bedroom', 'floor_rehab', 'floor_living', 'floor_service', 'wall_outer_north', 'wall_outer_south', 'wall_outer_west', 'wall_outer_east', 'wall_north_a', 'wall_north_b', 'wall_north_c', 'wall_south_a', 'wall_south_b', 'wall_south_c', 'wall_part_north', 'wall_part_south', 'med_counter', 'service_desk', 'charging_dock', 'dock_post', 'tea_table', 'bar_rail_west', 'bar_rail_east', 'bar_post_1', 'bar_post_2', 'bar_post_3', 'bar_post_4', 'medbox_0_red', 'medbox_1_blue', 'medbox_2_green', 'medbox_3_yellow', 'elder_li_bed', 'elder_wang_wheelchair', 'bedside_table', 'cabinet_bedroom', 'cabinet_rehab', 'rehab_table', 'instrument_cart', 'rehab_visitor', 'living_visitor', 'cabinet_living', 'bp_cart', 'cabinet_service', 'turtlebot3_waffle']
+---

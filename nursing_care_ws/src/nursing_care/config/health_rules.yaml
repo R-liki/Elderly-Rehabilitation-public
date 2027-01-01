@@ -1,0 +1,19 @@
+# 演示阈值与降噪参数（来自 2026-12-31 定稿；仅用于仿真演示，不是医疗诊断标准）
+thresholds:
+  hr_high: 110.0            # 静息心率 > 110 轻微异常
+  hr_low: 50.0              # 静息心率 < 50 轻微异常
+  spo2_low: 93.0            # 血氧 < 93% 轻微异常
+  hr_emergency_high: 130.0  # > 130 紧急
+  hr_emergency_low: 40.0    # < 40 紧急
+  spo2_emergency_low: 90.0  # < 90% 紧急
+noise_filter:
+  consecutive_samples: 3    # 连续 3 次异常
+  min_duration_s: 5.0       # 且持续 >= 5 秒，才报轻微异常
+  confirm_timeout_s: 15.0   # 未确认 15 秒后升级
+  recovery_samples: 3       # 连续 3 次正常后解除
+  renotify_after_ack_s: 60.0  # 已确认但体征仍异常持续 60 s → 再次升级（确认 ≠ 已恢复）
+validity:
+  hr_min: 25.0
+  hr_max: 220.0
+  spo2_min: 50.0
+  spo2_max: 100.0

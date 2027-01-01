@@ -1,0 +1,9 @@
+# colcon build (final, after all fixes)
+# cmd: colcon build --symlink-install --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
+Starting >>> nursing_care_interfaces
+Finished <<< nursing_care_interfaces [2.74s]
+Starting >>> nursing_care
+Finished <<< nursing_care [2.17s]
+Starting >>> nursing_care_gazebo
+Finished <<< nursing_care_gazebo [1.17s]
+Summary: 3 packages finished [6.38s]

@@ -1,0 +1,24 @@
+# Build artefacts
+build/
+install/
+log/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Runtime data
+*.db
+*.sqlite3
+runtime/
+
+# ROS / Gazebo
+*.log
+.gazebo/
+
+# Gazebo Fuel models downloaded by tools/fetch_models.py (binary assets, not in git)
+nursing_care_ws/src/nursing_care_gazebo/models/*/
+!nursing_care_ws/src/nursing_care_gazebo/models/nursing_elder_wheelchair/
+
+# Binary map PGM (generated, deterministic): rebuild with tools/generate_map.py
+nursing_care_ws/src/nursing_care_gazebo/maps/*.pgm

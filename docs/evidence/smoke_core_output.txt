@@ -1,0 +1,16 @@
+launching: ros2 launch nursing_care core_stack.launch.py http_port:=5057 ack_timeout_s:=3.0
+  [PASS] boot_elders_online 
+  [PASS] act1_patrol_complete visited=8/8
+  [PASS] act2_med_reminding state=reminding
+  [PASS] act2_med_timeout_escalated state=escalated
+  [PASS] act2_med_confirmed 
+  [PASS] act3_mild_pending_confirm state=pending_confirm
+  [PASS] act3_mild_acknowledged 
+  [PASS] act3_mild_resolved 
+  [PASS] act3_emergency_escalated 
+  [PASS] act3_emergency_acknowledged 
+  [PASS] act3_emergency_resolved 
+  [PASS] reset_clears_state 
+
+SMOKE RESULT: ALL PASSED (12/12)
+rc=0

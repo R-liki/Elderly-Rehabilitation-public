@@ -1,0 +1,14 @@
+# 疗养院 5 区仿真中在住的两位老人（与 nursing_home.world 中模型对应）
+elders:
+  - id: elder_li
+    name: 李爷爷
+    room: 西北卧室（病床）
+    device_id: BAND-LI-001
+    mobility: bedridden
+    notes: 卧床，需护理员协助服药；科普演示数据为模拟值
+  - id: elder_wang
+    name: 王奶奶
+    room: 西南公共娱乐区（轮椅）
+    device_id: BAND-WANG-001
+    mobility: wheelchair
+    notes: 可坐轮椅活动；康复训练对象
