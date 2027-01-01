@@ -42,11 +42,27 @@ def act_patrol(waypoints_data: dict) -> dict:
     for i, wp in enumerate(route):
         progress.append(tracker.arrive(wp, 5.0 * (i + 1)).to_dict())
     report = tracker.finish(5.0 * len(route) + 2.0, success=True)
+
+    # skip-on-failure path: a round where one waypoint could not be reached
+    # is reported as completed_with_skips with per-waypoint stats
+    skip_tracker = PatrolTracker("patrol_skip_dry_run", route)
+    skip_tracker.start(0.0)
+    for i, wp in enumerate(route):
+        if i == 2:
+            skip_tracker.skip(wp, 5.0 * (i + 1))
+        else:
+            skip_tracker.arrive(wp, 5.0 * (i + 1))
+    skip_report = skip_tracker.finish(5.0 * len(route) + 2.0, success=True)
+
     passed = (
         report["visited"] == route
         and len(waypoints_data["waypoints"]) == 8
         and len(route) == 8
         and report["duration_s"] == 42.0
+        and report["outcome"] == "completed"
+        and skip_report["outcome"] == "completed_with_skips"
+        and skip_report["skipped"] == [route[2]]
+        and skip_report["stats"][route[2]]["skip"] == 1
     )
     return {
         "passed": passed,
@@ -83,6 +99,34 @@ def act_medication(elders: list) -> dict:
         and confirmed.state == "confirmed"
         and flow2.tick(120.0) is None
     )
+
+    # path C: double-dose guard — a second trigger right after a confirmation
+    # must be rejected inside the cooldown window
+    flow3 = MedicationFlow(ack_timeout_s=15.0, cooldown_s=300.0)
+    flow3.start("med_demo_c", elder.id, elder.name, "降压药", "red", 200.0)
+    flow3.on_arrived("med_demo_c", 203.0)
+    flow3.acknowledge(elder.id, 205.0)
+    blocked = False
+    try:
+        flow3.start("med_demo_d", elder.id, elder.name, "降压药", "red", 210.0)
+    except RuntimeError:
+        blocked = True
+    checks["double_dose_blocked"] = blocked and flow3.cooldown_remaining(elder.id, 210.0) > 0
+
+    # path D: robot could not deliver -> failed (never silently confirmed)
+    flow4 = MedicationFlow(ack_timeout_s=15.0)
+    flow4.start("med_demo_e", elder.id, elder.name, "降压药", "red", 300.0)
+    failed = flow4.fail("med_demo_e", "送药任务未完成，请人工处理", 305.0)
+    checks["delivery_failure"] = (
+        failed is not None
+        and failed.state == "failed"
+        and flow4.acknowledge(elder.id, 310.0) is None
+    )
+
+    # the late confirm counts as confirmed (one dose, one decision) — the
+    # adherence summary must not double count the earlier escalation
+    stats = flow.adherence_stats()
+    checks["adherence_stats"] = stats["confirmed"] == 1 and stats["total"] == 1
     return {"passed": all(checks.values()), "checks": checks}
 
 
@@ -140,6 +184,17 @@ def act_health(elders: list, cfg) -> dict:
     off2 = m4.on_sample(_sample(dev, 72, 97, 2.0, online=False), now=2.0)
     checks["invalid_discarded"] = len(inv) == 1 and inv[0].kind == "invalid_data"
     checks["offline_once"] = len(off1) == 1 and off1[0].kind == "device_offline" and off2 == []
+
+    # 5) monitoring loss: a band offline for offline_escalate_s becomes a
+    #    device alert that only a caregiver can acknowledge
+    m5 = HealthMonitor([e.to_dict() for e in elders], cfg)
+    m5.on_sample(_sample(dev, 72, 97, 0.0, online=False), now=0.0)
+    dev_events = m5.tick(cfg.offline_escalate_s + 1.0)
+    checks["offline_device_alert"] = (
+        any(e.alert is not None and e.alert.kind == "device" for e in dev_events)
+        and m5.acknowledge(elder.id, source="elder", now=cfg.offline_escalate_s + 2.0) == []
+        and bool(m5.acknowledge(elder.id, source="caregiver", now=cfg.offline_escalate_s + 3.0))
+    )
 
     return {"passed": all(checks.values()), "checks": checks, "elder": by_id[elder.id].name}
 

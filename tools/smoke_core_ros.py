@@ -119,6 +119,16 @@ def main() -> int:
         ok_conf, st = wait_for(lambda s: (s.get("med") or {}).get("state") == "confirmed", 8)
         check(checks, "act2_med_confirmed", ok_conf)
 
+        # 3b. double-dose guard: an immediate re-trigger after a confirmation
+        #     must be rejected explicitly (med_cooldown event, no new reminder)
+        post("/api/med/trigger", {"elder_id": "elder_li", "med_name": "降压药", "slot_color": "red"})
+        ok_cd, st = wait_for(
+            lambda s: any(e.get("kind") == "med_cooldown" for e in s.get("events", []))
+            and (s.get("med") or {}).get("state") == "confirmed",
+            6,
+        )
+        check(checks, "act2_med_cooldown_guard", ok_cd)
+
         # 4. act 3 mild: pending_confirm -> ack -> resolved
         post("/api/sim/band", {"elder_id": "elder_li", "mode": "mild"})
         ok_pending, st = wait_for(

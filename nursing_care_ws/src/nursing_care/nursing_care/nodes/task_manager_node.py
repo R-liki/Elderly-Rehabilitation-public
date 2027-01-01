@@ -75,6 +75,9 @@ class TaskManagerNode(Node):
         self.nav_retry_backoff_s = float(
             self.get_parameter("nav_retry_backoff_s").value
         )
+        self.skip_failed_waypoints = bool(
+            self.get_parameter("skip_failed_waypoints").value
+        )
         if self.nav_mode == "nav2" and NavigateToPose is None:
             self.get_logger().error(
                 "nav2_msgs is not installed; falling back to nav_mode:=sim"
@@ -163,7 +166,11 @@ class TaskManagerNode(Node):
         elif action == "enqueue":
             self._enqueue_from_data(data)
         elif action == "cancel":
-            self._handle_events(self.scheduler.cancel_current("user cancel"))
+            task_id = str(data.get("task_id") or "")
+            if task_id:
+                self._handle_events(self.scheduler.cancel(task_id))
+            else:
+                self._handle_events(self.scheduler.cancel_current("user cancel"))
         elif action == "reset":
             self._reset()
         else:
@@ -232,7 +239,12 @@ class TaskManagerNode(Node):
                 if task is not None:
                     self._publish_task_state(task, "failed")
             elif tag == "cancelled":
-                self._stop_execution()
+                # only the task that is actually executing may stop the robot;
+                # cancelling a queued / suspended task must not cancel the
+                # in-flight navigation goal of the current task
+                if self.exec_task is not None and self.exec_task.task_id == tid:
+                    self._stop_execution()
+                self._progress.pop(tid, None)
                 if task is not None:
                     self._publish_task_state(task, "cancelled")
 
@@ -333,10 +345,17 @@ class TaskManagerNode(Node):
         if task.kind == "patrol":
             tracker = self._trackers.get(task.task_id)
             if tracker is not None:
+                if not ok and self.exec_idx < len(self.exec_plan):
+                    tracker.mark_failed(self.exec_plan[self.exec_idx])
                 report = tracker.finish(now, success=ok)
                 report["kind"] = "patrol"
                 self._patrol_reports[task.task_id] = report
                 publish_json(self.report_pub, report)
+                if self.storage is not None:
+                    try:
+                        self.storage.record_patrol_report(report)
+                    except Exception as exc:  # noqa: BLE001
+                        self.get_logger().warn(f"record_patrol_report failed: {exc}")
         self.exec_task = None
         self.exec_phase = "idle"
         self.get_logger().info(
@@ -377,6 +396,7 @@ class TaskManagerNode(Node):
         self._tasks.clear()
         self._progress.clear()
         self._trackers.clear()
+        self._patrol_reports.clear()
         self._alert_holds.clear()
         self._stop_execution()
         self.get_logger().info("task_manager state reset")
@@ -436,9 +456,32 @@ class TaskManagerNode(Node):
                 f"{self.nav_retry_backoff_s:.1f}s"
             )
         else:
+            waypoint = self.exec_plan[self.exec_idx]
+            if self.skip_failed_waypoints and self.exec_task.kind == "patrol":
+                # skip-on-failure: record the skip and continue the round
+                # (med_remind / return_home never skip: their routes are
+                # load-bearing for the reminder flow)
+                self.get_logger().error(
+                    f"navigate_to_pose failed {self.nav_max_retries + 1} times for "
+                    f"'{waypoint}'; skipping it and continuing the patrol"
+                )
+                tracker = self._trackers.get(self.exec_task.task_id)
+                if tracker is not None:
+                    progress = tracker.skip(waypoint, now)
+                    publish_json(self.progress_pub, progress.to_dict())
+                    if self.storage is not None:
+                        try:
+                            self.storage.record_patrol(progress.to_dict())
+                        except Exception as exc:  # noqa: BLE001
+                            self.get_logger().warn(f"record_patrol failed: {exc}")
+                self.exec_idx += 1
+                self._progress[self.exec_task.task_id] = self.exec_idx
+                self.exec_phase = "start_hop"
+                self._goto_next_waypoint()
+                return
             self.get_logger().error(
                 f"navigate_to_pose failed {self.nav_max_retries + 1} times for "
-                f"'{self.exec_plan[self.exec_idx]}', giving up"
+                f"'{waypoint}', giving up"
             )
             self._complete_current(False)
 

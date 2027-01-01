@@ -41,6 +41,9 @@ class MedReminderNode(Node):
         super().__init__("med_reminder")
         self.declare_parameter("elders_file", package_file("config", "elders.yaml"))
         self.declare_parameter("ack_timeout_s", 15.0)
+        # double-dose guard: after a confirmed reminder the same elder cannot
+        # be reminded again for this many seconds (0 disables the guard)
+        self.declare_parameter("med_cooldown_s", 300.0)
         self.declare_parameter(
             "db_path", os.path.expanduser("~/.ros/nursing_care/nursing.db")
         )
@@ -48,7 +51,8 @@ class MedReminderNode(Node):
 
         self.elders = {e.id: e for e in load_elders(self.get_parameter("elders_file").value)}
         self.ack_timeout_s = float(self.get_parameter("ack_timeout_s").value)
-        self.flow = MedicationFlow(self.ack_timeout_s)
+        self.med_cooldown_s = float(self.get_parameter("med_cooldown_s").value)
+        self.flow = MedicationFlow(self.ack_timeout_s, cooldown_s=self.med_cooldown_s)
 
         self.med_pub = self.create_publisher(MedicationTaskMsg, TOPIC_MED_TASK, 10)
         self.event_pub = self.create_publisher(String, TOPIC_EVENT, 20)
@@ -93,6 +97,17 @@ class MedReminderNode(Node):
                 elder_id,
                 f"{active.elder_name} 的服药提醒（{active.state}）尚未确认，"
                 "请先处理后再发起新的提醒",
+            )
+            return
+        remaining = self.flow.cooldown_remaining(elder_id, self._now())
+        if remaining > 0:
+            # double-dose guard: this elder was just confirmed; a second
+            # reminder inside the cooldown window is rejected explicitly
+            self._event(
+                "med_cooldown",
+                elder_id,
+                f"{elder.name} 刚确认过服药（{remaining:.0f} 秒内不再重复提醒，"
+                "防止重复给药）",
             )
             return
         med_name = str(data.get("med_name", "降压药"))
@@ -162,7 +177,7 @@ class MedReminderNode(Node):
                 self._event("med_failed", task.elder_id, task.message)
 
     def _on_reset(self, msg: String) -> None:
-        self.flow = MedicationFlow(self.ack_timeout_s)
+        self.flow = MedicationFlow(self.ack_timeout_s, cooldown_s=self.med_cooldown_s)
         reset_msg = MedicationTaskMsg()
         reset_msg.header.stamp = self.get_clock().now().to_msg()
         reset_msg.state = "idle"

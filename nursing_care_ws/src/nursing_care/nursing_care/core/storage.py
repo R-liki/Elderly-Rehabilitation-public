@@ -53,8 +53,22 @@ CREATE TABLE IF NOT EXISTS med_logs (
     state     TEXT,
     message   TEXT
 );
+CREATE TABLE IF NOT EXISTS patrol_reports (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts          REAL,
+    patrol_id   TEXT,
+    outcome     TEXT,
+    visited     INTEGER,
+    skipped     INTEGER,
+    total       INTEGER,
+    duration_s  REAL,
+    payload     TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_vitals_ts ON vitals(ts);
+CREATE INDEX IF NOT EXISTS idx_vitals_elder_ts ON vitals(elder_id, ts);
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
+CREATE INDEX IF NOT EXISTS idx_events_kind ON events(kind);
+CREATE INDEX IF NOT EXISTS idx_med_elder ON med_logs(elder_id);
 """
 
 
@@ -183,9 +197,31 @@ class Storage:
             ),
         )
 
+    def record_patrol_report(self, report: dict) -> None:
+        """Persist one finished patrol round (outcome + full JSON payload)."""
+        visited = report.get("visited") or []
+        skipped = report.get("skipped") or []
+        self._exec(
+            "INSERT INTO patrol_reports "
+            "(ts, patrol_id, outcome, visited, skipped, total, duration_s, payload) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                report.get("finished_at"),
+                report.get("patrol_id"),
+                report.get("outcome", "completed" if report.get("success") else "failed"),
+                len(visited),
+                len(skipped),
+                report.get("total"),
+                report.get("duration_s"),
+                json.dumps(report, ensure_ascii=False),
+            ),
+        )
+
     # ---------------------------------------------------------------- reads
     def count(self, table: str) -> int:
-        if table not in ("elders", "vitals", "events", "patrol_logs", "med_logs"):
+        if table not in (
+            "elders", "vitals", "events", "patrol_logs", "med_logs", "patrol_reports"
+        ):
             raise ValueError(f"unknown table {table!r}")
         rows = self._query(f"SELECT COUNT(*) FROM {table}")
         return int(rows[0][0])
@@ -217,3 +253,88 @@ class Storage:
             }
             for r in rows
         ]
+
+    def recent_med(self, limit: int = 20) -> List[dict]:
+        rows = self._query(
+            "SELECT ts, task_id, elder_id, med_name, state, message "
+            "FROM med_logs ORDER BY id DESC LIMIT ?",
+            (limit,),
+        )
+        return [
+            {
+                "ts": r[0],
+                "task_id": r[1],
+                "elder_id": r[2],
+                "med_name": r[3],
+                "state": r[4],
+                "message": r[5],
+            }
+            for r in rows
+        ]
+
+    def recent_patrol_reports(self, limit: int = 20) -> List[dict]:
+        rows = self._query(
+            "SELECT ts, patrol_id, outcome, visited, skipped, total, duration_s "
+            "FROM patrol_reports ORDER BY id DESC LIMIT ?",
+            (limit,),
+        )
+        return [
+            {
+                "ts": r[0],
+                "patrol_id": r[1],
+                "outcome": r[2],
+                "visited": r[3],
+                "skipped": r[4],
+                "total": r[5],
+                "duration_s": r[6],
+            }
+            for r in rows
+        ]
+
+    def alert_history(self, elder_id: Optional[str] = None, limit: int = 20) -> List[dict]:
+        """Health alert state changes (alert_created / escalated / acknowledged / resolved)."""
+        if elder_id:
+            rows = self._query(
+                "SELECT ts, kind, elder_id, message FROM events "
+                "WHERE kind LIKE 'alert_%' AND elder_id = ? ORDER BY id DESC LIMIT ?",
+                (elder_id, limit),
+            )
+        else:
+            rows = self._query(
+                "SELECT ts, kind, elder_id, message FROM events "
+                "WHERE kind LIKE 'alert_%' ORDER BY id DESC LIMIT ?",
+                (limit,),
+            )
+        return [
+            {"ts": r[0], "kind": r[1], "elder_id": r[2], "message": r[3]}
+            for r in rows
+        ]
+
+    def vitals_since(
+        self, elder_id: str, since_ts: float, limit: int = 100
+    ) -> List[dict]:
+        """Recent vitals samples for one elder (for trend display / export)."""
+        rows = self._query(
+            "SELECT ts, heart_rate, spo2, battery, online FROM vitals "
+            "WHERE elder_id = ? AND ts >= ? ORDER BY ts DESC LIMIT ?",
+            (elder_id, since_ts, limit),
+        )
+        return [
+            {
+                "ts": r[0],
+                "heart_rate": r[1],
+                "spo2": r[2],
+                "battery": r[3],
+                "online": bool(r[4]),
+            }
+            for r in rows
+        ]
+
+    def prune_vitals(self, older_than_ts: float) -> int:
+        """Delete vitals older than a timestamp (retention); returns row count."""
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM vitals WHERE ts < ?", (older_than_ts,)
+            )
+            self._conn.commit()
+            return int(cur.rowcount)

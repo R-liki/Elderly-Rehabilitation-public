@@ -27,6 +27,7 @@ from nursing_care.topics import (
     TOPIC_TASK_COMMAND,
     TOPIC_TASK_STATE,
     TOPIC_VISION_FACE_COUNT,
+    TOPIC_VISION_MEDBOX,
 )
 from nursing_care_interfaces.msg import BandData, HealthAlert, MedicationTask
 from .util import package_file, parse_json, publish_json
@@ -60,6 +61,7 @@ class DashboardNode(Node):
         self.create_subscription(String, TOPIC_PATROL_REPORT, self._on_patrol_report, 10)
         self.create_subscription(String, TOPIC_EVENT, self._on_event, 60)
         self.create_subscription(Int32, TOPIC_VISION_FACE_COUNT, self._on_face_count, 10)
+        self.create_subscription(String, TOPIC_VISION_MEDBOX, self._on_medbox, 10)
 
         html_path = package_file("web", "dashboard.html")
         host = str(self.get_parameter("http_host").value)
@@ -95,6 +97,7 @@ class DashboardNode(Node):
                 "elder_id": msg.elder_id,
                 "level": msg.level,
                 "state": msg.state,
+                "kind": msg.kind,
                 "heart_rate": float(msg.heart_rate),
                 "spo2": float(msg.spo2),
                 "message": msg.message,
@@ -144,6 +147,11 @@ class DashboardNode(Node):
     def _on_face_count(self, msg: Int32) -> None:
         self.state.update_vision({"face_count": int(msg.data), "ts": self._now()})
 
+    def _on_medbox(self, msg: String) -> None:
+        data = parse_json(msg.data)
+        if isinstance(data, dict) and isinstance(data.get("slots"), list):
+            self.state.update_vision({"medbox": data, "ts": self._now()})
+
     # ------------------------------------------------------------- HTTP->ROS
     def _handle_command(self, path: str, body: dict) -> dict:
         if path == "/api/sim/band":
@@ -176,13 +184,13 @@ class DashboardNode(Node):
             )
             return {"ok": True, "action": "med_trigger"}
         if path == "/api/med/ack":
-            publish_json(
-                self.med_ack_pub,
-                {
-                    "elder_id": str(body.get("elder_id", "elder_li")),
-                    "source": str(body.get("source", "caregiver")),
-                },
-            )
+            payload = {
+                "elder_id": str(body.get("elder_id", "elder_li")),
+                "source": str(body.get("source", "caregiver")),
+            }
+            if body.get("task_id"):
+                payload["task_id"] = str(body["task_id"])
+            publish_json(self.med_ack_pub, payload)
             return {"ok": True, "action": "med_ack"}
         if path == "/api/task":
             payload = dict(body)

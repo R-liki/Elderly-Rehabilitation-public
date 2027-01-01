@@ -10,13 +10,25 @@ from std_msgs.msg import String
 
 
 def package_file(*parts: str) -> str:
-    """Resolve a file installed under share/nursing_care, with source fallback."""
+    """Resolve a file installed under share/nursing_care, with source fallback.
+
+    Source fallback: ``config/*.yaml`` live at the package root, while
+    ``web/dashboard.html`` lives inside the python package (``nursing_care/web``).
+    """
     try:
         from ament_index_python.packages import get_package_share_directory
 
-        return os.path.join(get_package_share_directory("nursing_care"), *parts)
+        installed = os.path.join(get_package_share_directory("nursing_care"), *parts)
+        if os.path.exists(installed):
+            return installed
     except Exception:  # pragma: no cover - source-tree fallback
-        return str(Path(__file__).resolve().parents[2].joinpath(*parts))
+        pass
+    pkg_root = Path(__file__).resolve().parents[2]
+    for base in (pkg_root, pkg_root / "nursing_care"):
+        candidate = base.joinpath(*parts)
+        if candidate.exists():
+            return str(candidate)
+    return str(pkg_root.joinpath(*parts))
 
 
 def publish_json(pub, data: dict) -> None:

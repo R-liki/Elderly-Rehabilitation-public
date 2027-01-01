@@ -90,6 +90,10 @@
         <h2>事件时间线</h2>
         <ul class="events" id="events"></ul>
       </div>
+      <div class="card">
+        <h2>告警记录（含已解除）</h2>
+        <ul class="events" id="alert-history"></ul>
+      </div>
     </section>
   </div>
 
@@ -137,14 +141,17 @@ function renderAlerts(st){
   if(active.length===0){ zone.innerHTML=''; return; }
   zone.innerHTML = active.map(a=>{
     const who = (st.elders.find(e=>e.id===a.elder_id)||{}).name || a.elder_id;
+    const deviceAlert = a.kind === 'device';
+    const caregiverOnly = a.level === 'emergency' || deviceAlert;
     return `<div class="alert-banner ${esc(a.state)}">
-      <div class="row"><div class="title">${a.level==='emergency'?'紧急告警':'健康异常'} · ${esc(who)}</div>
+      <div class="row"><div class="title">${a.level==='emergency'?'紧急告警':(deviceAlert?'监测异常':'健康异常')} · ${esc(who)}</div>
       <div class="spacer" style="flex:1"></div>
+      <span class="badge">${deviceAlert?'设备离线':'体征'}</span>
       <span class="badge ${esc(a.state)}">${HEALTH_LABEL[a.state]||a.state}</span></div>
       <div style="margin-top:6px">${esc(a.message)}</div>
       <div class="btn-row" style="margin-top:8px">
-        ${a.level==='emergency' ? '' : `<button class="primary" onclick="post('/api/health/ack',{elder_id:'${esc(a.elder_id)}',source:'elder'})">老人确认：我没事</button>`}
-        <button ${a.level==='emergency' ? 'class="primary"' : ''} onclick="post('/api/health/ack',{elder_id:'${esc(a.elder_id)}',source:'caregiver'})">护理端签收</button>
+        ${caregiverOnly ? '' : `<button class="primary" onclick="post('/api/health/ack',{elder_id:'${esc(a.elder_id)}',source:'elder'})">老人确认：我没事</button>`}
+        <button ${caregiverOnly ? 'class="primary"' : ''} onclick="post('/api/health/ack',{elder_id:'${esc(a.elder_id)}',source:'caregiver'})">护理端签收</button>
       </div>
     </div>`;
   }).join('');
@@ -180,21 +187,27 @@ function renderTask(st){
 
 function renderMed(st){
   const m = st.med;
+  const ad = st.med_adherence||{};
   const el = document.getElementById('med-card');
+  const stats = `<div class="sub" style="margin-top:8px">服药依从性：已确认 ${ad.confirmed||0} / 已判定 ${(ad.confirmed||0)+(ad.escalated||0)+(ad.failed||0)}` +
+    (ad.adherence_rate!=null ? `（${Math.round(ad.adherence_rate*100)}%）` : '') + '</div>';
   if(!m || m.state==='idle'){
-    el.innerHTML = `<h2>服药提醒</h2><div class="muted">暂无服药任务。</div>`;
+    el.innerHTML = `<h2>服药提醒</h2><div class="muted">暂无服药任务。</div>${stats}`;
     return;
   }
+  const box = (st.vision||{}).medbox;
+  const slot = box && Array.isArray(box.slots) ? box.slots.find(s=>s.color===m.slot_color) : null;
   el.innerHTML = `<h2>服药提醒 <span class="badge ${m.state==='escalated'?'escalated':(m.state==='confirmed'?'normal':'pending_confirm')}">${MED_LABEL[m.state]||m.state}</span></h2>
     <div class="kv">
       <div class="k">老人</div><div>${esc(m.elder_name||m.elder_id)}</div>
       <div class="k">药品</div><div>${esc(m.med_name)}</div>
       <div class="k">药盒槽位</div><div><span class="swatch" style="background:${esc(m.slot_color)}"></span>${esc(m.slot_color)}</div>
       <div class="k">状态</div><div>${esc(m.message||'')}</div>
+      ${slot ? `<div class="k">药盒校验</div><div>识别到 ${esc(slot.color)} 槽位（置信度 ${Math.round((slot.confidence||0)*100)}%，仅颜色辅助）</div>` : ''}
     </div>
     <div class="btn-row" style="margin-top:8px">
-      <button class="primary" onclick="post('/api/med/ack',{elder_id:'${esc(m.elder_id)}'})">已协助服药</button>
-    </div>`;
+      <button class="primary" onclick="post('/api/med/ack',{elder_id:'${esc(m.elder_id)}',task_id:'${esc(m.task_id||'')}'})">已协助服药</button>
+    </div>${stats}`;
 }
 
 function renderPatrol(st){
@@ -209,7 +222,9 @@ function renderPatrol(st){
     html += `<div class="muted">暂无巡检进度。</div>`;
   }
   if(rep){
-    html += `<div class="sub" style="margin-top:6px">最近一轮：${rep.visited?rep.visited.length:0}/${rep.total||'?'} 个航点，用时 ${Number(rep.duration_s||0).toFixed(1)} s，${rep.success?'完成':'未完成'}</div>`;
+    const skipped = (rep.skipped||[]).length;
+    html += `<div class="sub" style="margin-top:6px">最近一轮：${rep.visited?rep.visited.length:0}/${rep.total||'?'} 个航点` +
+      `${skipped?`，跳过 ${skipped}（${esc((rep.skipped||[]).join('、'))}）`:''}，用时 ${Number(rep.duration_s||0).toFixed(1)} s，${esc(rep.outcome||(rep.success?'completed':'failed'))}</div>`;
   }
   el.innerHTML = html;
 }
@@ -248,10 +263,19 @@ function renderEvents(st){
   </li>`).join('') || '<li class="muted">暂无事件</li>';
 }
 
+function renderAlertHistory(st){
+  const el = document.getElementById('alert-history');
+  el.innerHTML = (st.alert_history||[]).slice(0,30).map(a=>`<li>
+    <span class="t">${t(a.ts)}</span>
+    <span class="k">${a.kind==='device'?'设备离线':'体征'} · ${esc(a.state)}</span>
+    <span>${esc(a.message||'')}</span>
+  </li>`).join('') || '<li class="muted">暂无告警记录</li>';
+}
+
 function render(st){
   lastState = st;
   renderAlerts(st); renderTask(st); renderMed(st); renderPatrol(st);
-  renderElders(st); renderEvents(st);
+  renderElders(st); renderEvents(st); renderAlertHistory(st);
   document.getElementById('clock').textContent = t(st.server_time || Date.now()/1000);
 }
 

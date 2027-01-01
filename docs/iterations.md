@@ -1,6 +1,6 @@
 # 迭代记录（docs/iterations.md）
 
-本文件记录「颐护智伴 · 疗养院版」从零到可交付的 4 轮迭代：每轮做了什么、发现了什么问题、怎么改、用什么证据验证。所有数字都来自本仓库脚本的实测输出，原始日志见 `docs/evidence/`。
+本文件记录「颐护智伴 · 疗养院版」从零到可交付的 5 轮迭代：每轮做了什么、发现了什么问题、怎么改、用什么证据验证。所有数字都来自本仓库脚本的实测输出，原始日志见 `docs/evidence/`。
 
 口径基线：疗养院 5 区（中间走廊一侧卧室 + 康复中心，另一侧公共娱乐区 + 服务台/机器人服务台），TurtleBot3 Waffle（base_only，无机械臂），三幕 = 定点巡检 → 吃药提醒（确认 / 超时升级）→ 健康异常（降噪 / 确认 / 升级），应急只通知不前往。
 
@@ -112,6 +112,44 @@
 | `tools/smoke_core_ros.py` | 12/12，退出无 traceback | `evidence/smoke_core_output.txt` |
 | `full_demo.launch.py gui:=false` 巡检 | `patrol_e65a6c9c` 8/8，`ok=True`，**230.5 s**，0 次重试 | `evidence/full_demo_round4_patrol_ok.txt` |
 
+---
+
+## 第 5 轮（2026-12-31）：核心模型全面优化 + 二次 GitHub 调研
+
+**目标**：不改主题设定，把三套状态机和周边（存储、看板、视觉、配置、launch）按「安全边界 + 可观测 + 可恢复」系统性加强；用 `gh api` + 浅克隆复核 8 个同类 GitHub 仓库，只吸收和本项目边界一致的工程手法。
+
+**调研（详见 `docs/github_survey.md` 二次调研一节）**：`Tartistbz/ros2-indoor-patrol`（重试/超时看门狗/stop_on_failure/状态服务）、`sameernaeem24/ros2-autonomous-navigation`（Nav2 生命周期 keepalive）、`zyyo1999-ship-it/fishbot-nav2-patrol`（安全监测与 `/cmd_vel` 分层）、`EnternalBlue07/CAREMATE`（真实服药状态 + 防重复给药）、`cpu25-source/medicine_reminder`（debounce/cooldown 手法）等；明确不吸收跌倒检测、人脸身份、语音、机械臂、LLM、区块链。
+
+**改了什么**
+
+- `core/health.py`：设备级告警（离线超时 `offline_escalate_s` → `kind=device` 的 escalated 告警，仅护理端可签收；低电量节流 + 回差重申）；按老人 `health_overrides` 个体化阈值；`alert_history()`；`HealthAlert.kind` + `with_overrides` 校验；`HealthConfig.validate()` 防止阈值互相矛盾。
+- `core/medication.py`：`cooldown_s` 防重复给药（按老人）；`fail()`；`adherence_stats()`；有界历史。
+- `core/patrol.py`：`skip()` / `mark_failed()`、每航点统计、`outcome` 与 `skipped`/`stats` 报告字段。
+- `core/scheduler.py`：`cancel(task_id)`；有界 `_seen`。
+- `core/storage.py`：`patrol_reports` 表与索引、`record_patrol_report` / `recent_patrol_reports`、`alert_history()`、`vitals_since()`、`prune_vitals()`。
+- `core/dashboard_state.py` + `web/dashboard.html`：告警历史、依从性、设备告警横幅、巡检跳过/outcome、药盒识别、`task_id` 精确 ack。
+- `core/vision.py` + `nodes/vision_node.py`：置信度/槽位校验纯函数；可选的 `medbox_roi` 分支（默认关，仍不做人脸身份）。
+- 节点：`task_manager_node`（`skip_failed_waypoints`、`cancelled` 只停止当前执行任务、跳过也落库、reset 清报告）、`med_reminder_node`（`med_cooldown_s` + `med_cooldown` 事件）、`health_monitor_node`（`alert_kind` 事件字段）、`dashboard_node`（`kind` / `medbox` / `task_id`）。
+- 配置与 launch：`health_rules.yaml` 增 `device` 段；`elders.yaml` 李爷爷 `health_overrides`；`core_stack.launch.py` 透传 5 个新参数。
+- 测试：新增 `test/test_core_extended.py` 24 条；`sim/dry_run_demo.py` 增 7 项断言；`tools/smoke_core_ros.py` 增 `act2_med_cooldown_guard`（共 13 项，未在本环境重跑）。
+- 文档：`README.md`、`docs/architecture.md`、`CHANGELOG.md`、`docs/github_survey.md` 同步。
+
+**本轮验证（本环境：无 ROS 2 / Gazebo，Python 3.11 临时 venv）**
+
+| 项 | 结果 |
+|---|---|
+| `pytest test -q` | **76 passed**（52 → 76） |
+| `tools/check_geometry.py` | ALL GEOMETRY CHECKS PASSED（58.62 m） |
+| `python -m nursing_care.sim.dry_run_demo` | `passed: true`（新增 7 项检查全 true） |
+| 节点 / launch 语法 | `py_compile` 通过 |
+| `colcon build` / `smoke_core_ros.py` / `full_demo.launch.py` | **未重跑**（环境无 ROS 2 / Gazebo；上一轮实测见 `docs/metrics.md`，新参数默认值保持旧行为：`skip_failed_waypoints=false`、`medbox_roi=""`） |
+
+**仍存在的缺口**
+
+- 节点级集成测试（多节点 + mock Nav2）仍未做；`smoke_core_ros.py` 的第 13 项检查需在有 ROS 2 的机器上复跑确认。
+- `medbox_roi` 的 ROI 需按实际相机安装位置标定，仓库不给默认值。
+- 单活跃服药提醒仍是单槽设计（不做定时排程/多老人并发提醒队列）。
+
 ## 与 12-31 另一版（居家版）口径的关系（未合流，仅记录）
 
 12-31 晚另一版讨论里用户拍板的是**居家版**「颐护智伴」：单机械臂 + 固定托盘（不是第二条臂）、7 m × 5 m 客厅 + 卧室、4 个航点 P0–P3、总高 1.0–1.25 m，任务优先级与异常中断、吃药提醒—确认—未确认升级、健康告警降噪—确认—升级三条规则。本仓库按的是 **12-27 项目口径的疗养院版**（5 区、底盘 base_only、无机械臂、8 个航点、1/2/3 幕与 12-31 版的三条规则一致）。两版尚未合流，README「已知限制」已披露；是否补单机械臂 / 托盘 / 居家场景留待用户拍板。
@@ -122,6 +160,6 @@
 
 - 12-27 场景 2「医生通知 → 机器人找到行动不便老人并带路去康复中心」未实现（三幕之外）。
 - BLE 手环由 `band_sim_node` 模拟，没有真实 BLE 协议与加密实现。
-- `core/vision.py` 的药盒颜色分类只有库函数与单测，未接入节点；`/nursing/vision/medbox` 为预留话题。
+- `core/vision.py` 的药盒颜色分类已作为 `vision_node` 的可选 `medbox_roi` 分支接入（默认关闭，需标定 ROI）；只做颜色辅助校验。
 - 节点级 / Nav2 mock 测试、看板 HTTP 写接口的参数校验（目前部分 `ok:false` 未返回）、`renotify` 的节点级集成测试未做。
 - 全链路只在云主机无头（2 核 / 4 GB）+ `gui:=false` 验证；未在带 GUI 的真机桌面验证。

@@ -14,7 +14,8 @@ setup(
         ("share/" + package_name, ["package.xml"]),
         ("share/" + package_name + "/launch", glob("launch/*.launch.py")),
         ("share/" + package_name + "/config", glob("config/*.yaml")),
-        ("share/" + package_name + "/web", glob("web/*")),
+        # dashboard.html lives inside the python package (nursing_care/web)
+        ("share/" + package_name + "/web", glob("nursing_care/web/*")),
     ],
     install_requires=["setuptools"],
     zip_safe=True,

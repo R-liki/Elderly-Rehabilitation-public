@@ -6,9 +6,14 @@ elders:
     device_id: BAND-LI-001
     mobility: bedridden
     notes: 卧床，需护理员协助服药；科普演示数据为模拟值
+    # 个体化阈值：卧床静息心率基线略高，避免误报；仍受全局紧急阈值保护
+    health_overrides:
+      hr_high: 115.0
+      hr_low: 48.0
   - id: elder_wang
     name: 王奶奶
     room: 西南公共娱乐区（轮椅）
     device_id: BAND-WANG-001
     mobility: wheelchair
     notes: 可坐轮椅活动；康复训练对象
+    health_overrides: {}
