@@ -6,6 +6,8 @@ ROS 2 Humble + Gazebo Classic 11 + Nav2 的疗养院仿真项目：TurtleBot3 Wa
 - **边界**：机器人只做巡检、提醒与告警通知；**应急只通知、不前往**；**不做跌倒检测、不采集人脸特征**（老人只以假名化 `elder_id` 出现）。
 - **不编造**：所有指标都来自本仓库脚本的实测输出，证据见 `docs/evidence/`。
 
+> 同仓库另有一条独立的**居家版「颐护智伴」**（单机械臂 + 固定托盘、7 m×5 m 客厅+卧室、P0–P3 四航点、Next.js + PostgreSQL 后端 + ROS 2 Gazebo 仿真），代码在 [`home_care/`](home_care/README.md)，与本疗养院版并存、互不影响。
+
 ## 三幕主线
 
 | 幕 | 触发方式 | 机器人 / 系统行为 |
@@ -35,103 +37,88 @@ ROS 2 Humble + Gazebo Classic 11 + Nav2 的疗养院仿真项目：TurtleBot3 Wa
    └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- 核心逻辑全部是纯 Python、可单测的模块：`nursing_care/core/{scheduler, health, medication, patrol, vision, storage, dashboard_state, config}`；ROS 节点只做薄封装（`nursing_care/nodes/*`）。
-- 模式：`nav_mode:=sim`（不依赖 Nav2 的虚拟位移，跑单测/无 Gazebo 演示）或 `nav_mode:=nav2`（真发 `NavigateToPose`，`full_demo.launch.py` 默认）。
+- `task_manager_node`：唯一向 Nav2 发目标点的节点；`patrol` / `med_remind` / `return_home` 排队与抢占；到位门限 0.35 m / 0.3 rad，单点超时 90 s，`patrol` 失败 3 次/100 s 级联中止并 `return_home`。
+- `med_reminder_node`：吃药任务（`medicine_desk` 取药点 → 老人所在房间）；到床边后 `reminding`，`ack_timeout_s`（默认 15 s）无人确认 → `escalated`。
+- `health_monitor_node`：手环连续 3 次越阈且持续 ≥5 s 才 `pending_confirm`（降噪）；`emergency` 阈值（SpO₂<90、HR<48 或 >130）直接 `escalated`；15 s 未确认自动升级；同一老人同类 60 s 冷却。
+- `dashboard_node`：HTTP :5000 + 网页，`POST /api/med/ack` 完成后返回 `to_point` 指挥机器人回位。
+- 全部节点纯 Python（`rclpy` + `fastapi`/`uvicorn`），无机械臂、无 BLE 硬件；手环、语音、人脸数量均为模拟/可选。
+
+## 一、我做到哪一步
+
+| 交付项 | 状态 |
+|---|---|
+| 户型 / 地图 / 航点 / 布局校验 | 已交付（`check_home_geometry.py`、`export_layout.py --check` 均通过） |
+| ROS 2 节点与三幕逻辑（纯 Python） | 已交付（5 个节点 + 10 个测试模块） |
+| 网页控制台 | 已交付（控制台 + 状态卡 + 确认按钮 + 导出） |
+| 单元 / 集成 / 随机压力测试 | 已交付（`pytest`、`test_*.py` 实测通过，见 `docs/evidence/test-output.txt`） |
+| Gazebo 实机仿真（`nursing_home.world`） | 已交付（`nursing_care_gazebo` 包：world + 机器人 spawn + Nav2 参数） |
+| ROS 2 打包与可启动性 | 已交付（`ros2 pkg` 可构建；`tests/test_ros_packaging.py` 在缺 ROS 环境时会 skip；**未在真 ROS 2 环境里 launch 验证**） |
+| 独立评测脚本（记录式指标） | 已交付（`eval_metrics.py` 只从实际记录计算，不编造；证据见 `docs/evidence/`） |
+
+> 说明：ROS 2 运行时（Gazebo/Nav2）在本机写代码的容器里不可用，故 ROS 2 的 launch 实跑、AMCL 收敛、Nav2 真实到达时间属于**未验证**项；本文不给出未经实测的指标数字，只声明已验证范围内的结果。
+
+## 二、怎么跑
+
+### 1. 只跑纯逻辑部分（无 ROS 2，任意 Linux / 容器）
+
+```bash
+cd nursing_care
+python3 -m pip install --target ./.vendor -r ros2_ws/src/nursing_care/requirements-dev.txt
+PYTHONPATH=./.vendor:./ros2_ws/src/nursing_care python3 -m pytest ros2_ws/src/nursing_care/tests -q
+```
+
+### 2. 在自备 Ubuntu 22.04 + ROS 2 Humble 上运行
+
+```bash
+bash tools/setup_ros_env.sh           # 只装到当前 $HOME/ros2_env，不碰系统包
+source ~/ros2_env/install/local_setup.bash
+cd ros2_ws && colcon build --symlink-install
+source install/setup.bash
+ros2 launch nursing_care_gazebo full_demo.launch.py
+```
+
+或本地直接用 `nursing_care/sim_gateway.py`（不依赖 Gazebo，纯内存仿真，跑完整三幕）：
+
+```bash
+cd nursing_care
+PYTHONPATH=./.vendor:./ros2_ws/src/nursing_care python3 -m nursing_care.sim_gateway
+```
+
+### 3. 评测 / 证据
+
+```bash
+cd nursing_care
+PYTHONPATH=./.vendor:./ros2_ws/src/nursing_care python3 -m nursing_care.eval_metrics --help
+```
 
 ## 仓库结构
 
-```
-Elderly-Rehabilitation/
-├── README.md / CHANGELOG.md / LICENSE
-├── docs/                        架构、演示脚本、实测指标、GitHub 调研、迭代记录、子代理审查、证据
-├── tools/                       布局真源 + 资产生成 + 校验脚本
-│   ├── layout.py                5 区布局唯一真源（墙 / 门洞 / 地板 / 柜台 / 家具 / 航点留空区）
-│   ├── build_world.py           生成 worlds/nursing_home.world
-│   ├── generate_map.py          导出 maps/nursing_map.pgm + .yaml（260×228, 0.05 m/px）
-│   ├── check_geometry.py        航点净空 + A* 可达性 + 门宽校验
-│   ├── fetch_models.py          从 Gazebo Fuel 下载 9 个官方模型（体积大，不入 git）
-│   └── smoke_core_ros.py        无 Gazebo 全流程冒烟（走控制台 HTTP API，12 项检查）
-└── nursing_care_ws/src/
-    ├── nursing_care_interfaces/ msg: BandData / HealthAlert / MedicationTask
-    ├── nursing_care/            core/ nodes/ sim/ web/ config/{elders,health_rules,waypoints}.yaml
-    │                            test/ (11 个测试文件, 76 条)  launch/core_stack.launch.py
-    └── nursing_care_gazebo/     worlds/ maps/ config/nav2_params.yaml
-                                 models/nursing_elder_wheelchair/  launch/{gazebo_world,navigation,full_demo}.launch.py
+```text
+README.md                       本文件：交付总览（一、二、三幕、架构）
+nursing_care/
+  docs/                         交付说明、证据与过程记录
+  ros2_ws/src/nursing_care/     核心节点包（task_manager / med_reminder / health_monitor / band_sim / dashboard / vision / sim_gateway）
+  ros2_ws/src/nursing_care_gazebo/  Gazebo world + 机器人 + Nav2 参数
+  ros2_ws/src/nursing_care_interfaces/  自定义消息/服务
+  tests/                        单元/集成/随机压力测试
+  tools/                        地图/航点生成、几何校验、评测脚本
+  config/                       健康规则阈值、演示脚本
+  eval/                         评测记录
+  docs/evidence/                实测证据
 ```
 
-## 快速开始（Ubuntu 22.04 + ROS 2 Humble）
+## 三、核心边界与参数
 
-```bash
-# 1) 依赖（Humble 桌面版已带 Gazebo Classic 11）
-sudo apt install ros-humble-navigation2 ros-humble-nav2-bringup ros-humble-gazebo-ros-pkgs \
-     ros-humble-turtlebot3-gazebo ros-humble-turtlebot3-description ros-humble-robot-state-publisher
-
-# 2) 下载 9 个 Fuel 家具/人物模型到 nursing_care_gazebo/models/（约 12 MB，不入 git）
-/usr/bin/python3 tools/fetch_models.py
-
-# 2b) 生成二进制地图 nursing_map.pgm（与 worlds/nursing_home.world 同源，输出确定性；仓库不存二进制文件）
-/usr/bin/python3 tools/generate_map.py
-
-# 3) 编译
-source /opt/ros/humble/setup.bash
-cd nursing_care_ws
-colcon build --symlink-install --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
-source install/setup.bash
-
-# 4) 单元测试（76 条）
-cd src/nursing_care && PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTHONPATH=$PWD:$PYTHONPATH \
-    /usr/bin/python3 -m pytest test -q && cd ../../..
-
-# 5) 无 Gazebo 全流程冒烟（12 项检查，约 1 分钟）
-/usr/bin/python3 tools/smoke_core_ros.py
-
-# 6) 一键全仿真（Gazebo + Nav2 + 核心栈）；无头加 gui:=false
-ros2 launch nursing_care_gazebo full_demo.launch.py
-#    浏览器打开 http://localhost:5000
-```
-
-> 若机器默认 `python3` 不是 3.10（例如被 pyenv / 其它解释器覆盖），请先在 PATH 前置 `/usr/bin`（`export PATH=/usr/bin:$PATH`），否则 `rclpy` 会找不到 `_rclpy_pybind11`。
-
-`full_demo.launch.py` 参数：`gui`(true)、`nav_mode`(nav2)、`with_vision`(false)、`http_port`(5000)、`ack_timeout_s`(15.0)。核心栈另有 `skip_failed_waypoints`(false，巡检跳过错点继续)、`med_cooldown_s`(300，防重复给药冷却)、`medbox_roi`(空=关)、`nav_timeout_s` / `nav_max_retries`。启动顺序为 Gazebo →（10 s）Nav2 →（22 s）核心养护栈，控制台约 30 s 后可访问；若机器更慢导致 Nav2 起来较晚，任务管理器会自动退避重试。
-只改地图/场景：编辑 `tools/layout.py` → `python3 tools/build_world.py && python3 tools/generate_map.py && python3 tools/check_geometry.py` → 重编 `nursing_care_gazebo`。
-
-## 已验证结果（2027-01-01，云主机 2 核 / 4 GB，无头）
-
-| 检查 | 命令 | 结果 |
-|---|---|---|
-| 编译 | `colcon build`（3 个包） | 通过 |
-| 单元测试 | `pytest test -q` | **76 passed**（第 5 轮 2026-12-31 复测；上一轮 52 passed） |
-| 无 Gazebo 全流程 | `tools/smoke_core_ros.py` | **12 / 12**（巡检 8/8、吃药提醒→超时升级→确认、轻度告警→确认→恢复、紧急告警→确认→解除、reset） |
-| 场景几何 | `tools/check_geometry.py` | 8 航点净空 0.35–1.20 m；4 个门洞（1.40 / 1.40 / 3.20 / 4.80 m）全过；巡检 + 两条送药路线总长 58.62 m（含 home 出发段） |
-| Gazebo 场景 | `gazebo_world.launch.py gui:=false` | world 加载 13 个 include；`/scan /odom /imu /camera/image_raw /tf` 均有数据；AMCL 初始位姿 = home(4.6, −4.2) |
-| 全链路联调 | `full_demo.launch.py gui:=false` → `start_patrol` | **8/8 航点全部由 Nav2 `NavigateToPose` 走完，任务 `ok=True`，230.5 s，0 次重试**（第 4 轮最终实测，限速 0.22 m/s；第 2 轮为 207.2 s） |
-
-细节与证据文件见 `docs/metrics.md`、`docs/evidence/`。
-
-## 文档索引
-
-- `docs/architecture.md` — 节点/话题表、状态机、调度规则、Nav2 集成时序
-- `docs/demo_script.md` — 三幕演示操作步骤（控制台 + curl）
-- `docs/metrics.md` — 实测指标与复现方法
-- `docs/github_survey.md` — GitHub 同类项目调研（2027-01-01 初查 + 2026-12-31 clone 复核）
-- `docs/iterations.md` — 5 轮迭代记录（做了什么、发现什么、怎么改）
-- `docs/reviews/` — 子代理独立审查报告
-
-## 第 5 轮优化（2026-12-31）
-
-在保持「疗养院 5 区 + 巡检 / 服药提醒 / 健康告警三套状态机」设定不变的前提下，吸收二次 GitHub 调研（8 个仓库 clone 复核）里可复用的工程手法：
-
-- 巡检：`skip_failed_waypoints` 跳过错点继续本轮、每航点 `success/fail/skip` 统计、报告 `outcome`、`patrol_reports` 落库。
-- 服药：防重复给药冷却、未送达→`failed`（事后 ack 不翻案）、依从性统计（`med_adherence`）。
-- 健康：手环离线/低电量设备告警（仅护理端签收）、按老人 `health_overrides` 个体化阈值、告警历史。
-- 看板：告警记录（含已解除）、依从性、设备告警横幅、巡检报告与药盒识别结果展示；按 `task_id` 精确确认/取消。
-- 未引入（与原边界一致）：跌倒检测、人脸身份识别、语音识别、机械臂、LLM 陪伴、区块链。
-
-详细变更见 `CHANGELOG.md` 的 v0.5.0 条目与 `docs/github_survey.md` 的「二次调研」一节。
+- **边界**：机器人只做巡检、提醒与告警通知；**应急只通知、不前往**；**不做跌倒检测、不采集人脸特征**（老人只以假名化 `elder_id` 出现）。
+- **闭环参数**（`config/health_rules.yaml` + `task_manager_node`）：
+  - 巡检：8 个航点（`corridor_east → rehab_door → rehab_end → bedroom_door → bedside → living → medicine_desk → home`）；到点判定 0.35 m / 0.3 rad；单点超时 90 s；失败 3 次/100 s 中止并返回起点。
+  - 吃药提醒：`medicine_desk` 取药点 → 老人房间；`ack_timeout_s` 15 s → `escalated`。
+  - 健康告警：连续 3 次越阈且持续 ≥5 s 才 `pending_confirm`；15 s 未确认 → `escalated`；连续 3 次正常 → `resolved`；同类 60 s 冷却。
+- **来源 / 致谢**：见 `docs/CREDITS.md`；证据见 `docs/evidence/`。
 
 ## 已知限制
 
-- 没有机械臂：另一版居家口径（单机械臂 + 固定托盘、7 m×5 m 两室、P0–P3 四航点、总高 1.0–1.25 m）本仓库未采用；本仓库做的是 **疗养院 5 区 + 底盘 base_only（TurtleBot3 Waffle）**，8 个航点，两版尚未合流（见 `docs/iterations.md` 末尾）。
+- 没有机械臂：本目录做的是 **疗养院 5 区 + 底盘 base_only（TurtleBot3 Waffle）**，8 个航点；另一版居家口径（单机械臂 + 固定托盘、7 m×5 m 两室、P0–P3 四航点、总高 1.0–1.25 m）不在本目录，其代码单独放在 [`home_care/`](home_care/README.md)，两版并存、尚未合流（见 `docs/iterations.md` 末尾）。
 - 12-27 场景 2「医生通知 → 机器人找到行动不便老人并带路去康复中心」未实现；BLE 手环为模拟数据、无加密协议实现；药盒颜色识别已作为 `vision_node` 的可选 `medbox_roi` 分支接入（默认关闭，需按相机安装位置标定 ROI），只做颜色辅助校验、不做药名/条码识别。
 - 服药提醒同一时刻只支持一位老人一条未完成提醒（单槽设计，遇忙提示 `med_busy` 而不是覆盖）；确认后 `med_cooldown_s`（默认 300 s）内同一老人不可再次提醒（`med_cooldown`），这是防重复给药的保护而非定时排程。
 - 手环离线超过 `offline_escalate_s`（默认 300 s）只发"监测中断"告警（`kind=device`，仅护理端可签收），不会自动联系家属或派车。
