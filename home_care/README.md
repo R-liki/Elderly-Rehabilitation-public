@@ -19,11 +19,15 @@
 
 ## 运行
 
+先把 `.env.example` 复制成 `.env` 并填好 `DATABASE_URL`（PostgreSQL 连接串）：
+
 ```bash
+cp .env.example .env                 # Windows: copy .env.example .env
 npm install && npm run build
 npx next start -H 127.0.0.1          # 只监听本机
 ```
-需要 `.env` 里的 `DATABASE_URL`;首次启动自动建表。局域网访问请设置 `HOME_CARE_API_TOKEN`,请求带 `x-api-key`。
+`next build` 阶段就会读取 `DATABASE_URL`，不设会直接报 `DATABASE_URL is required`（不需要当时就连得上库）。
+首次启动自动建表。局域网访问请设置 `HOME_CARE_API_TOKEN`,请求带 `x-api-key`。
 `GET /` 返回全部接口清单。
 
 ## 常用接口(POST 一律 `Content-Type: application/json`)

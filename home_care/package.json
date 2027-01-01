@@ -1,5 +1,5 @@
 {
-  "name": "nextjs-postgresql-template",
+  "name": "yihu-home-care-backend",
   "private": true,
   "scripts": {
     "dev": "next dev",
